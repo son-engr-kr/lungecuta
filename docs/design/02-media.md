@@ -258,7 +258,21 @@ evidence, once the clip is checked to hold every frame at the original's rate an
   Transform is a second check that includes saturated patches.
 - **Final render reads sequentially.** Source frames are decoded in order into float32;
   4K arrives at 52 fps (`bench/pipe_read.py`). A speed ramp reads source frames in
-  increasing order almost everywhere, so long-GOP originals cost nothing extra.
+  increasing order almost everywhere, so long-GOP originals cost nothing extra. A shot is
+  one decode from the seek to its first frame (below), and each frame it gives is the one
+  a seek to that frame gives, so a render shows what `lungecuta still` and `verify` read:
+  the decode hands over every decoded frame once (`-fps_mode passthrough`) with its
+  timestamp on a pipe of its own (`-stats_enc_pre`), and frame N is the first frame at or
+  after where a seek to N falls, in the stream's ticks as ffmpeg rounds them
+  (`decode.raw_span`). A second decode is needed only where frames come closer together
+  than the clip's rate. ffmpeg's constant-rate output, which renders read before, is not
+  frame-exact: on a file of picture and sound, as cameras write, it repeats the first frame
+  when that sits half an output frame or more after the seek, which the seek half a
+  frame before it leaves to rounding (frame 2 of a 23.98p clip; every frame after the
+  first of a 30p clip in a 1/600 time base), and the rest of the shot then plays a frame
+  late, behind its own sound. A file of one stream, like the test clips before, never
+  showed it. `tests/test_render.py` checks a 29.97 comp of 23.98, 59.94 and 29.97 clips
+  frame by frame against a seek per frame.
 - **Random access goes to the proxy for preview.** Final-quality stills (`lungecuta still`) read
   originals at arbitrary frames: in Phase 0 through the ffmpeg CLI with accurate seeking,
   checked against the same frame index from a sequential decode; PyAV only after its

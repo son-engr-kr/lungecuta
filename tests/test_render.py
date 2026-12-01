@@ -554,3 +554,46 @@ def test_a_render_masters_to_another_loudness_and_verify_checks_it(cut_project):
     assert verify().exit_code == 1, "against the preset's -14 it fails"
     assert cli("render", "main", "--preset", "prores-4444-alpha", "--loudness", "-18").exit_code != 0
     assert cli("render", "main", "--preset", "web-h264", "--loudness", "-80").exit_code != 0
+
+
+def test_every_layer_shows_the_frames_a_seek_to_each_shows(cut_project):
+    """A render decodes a shot once from its first frame (`raw_layers`), and each frame it
+    gives is the one a seek to it gives (`read_raw`, what `still` and `verify` read): for
+    clips at 23.98, 59.94 and 29.97 fps in a 29.97 comp, laid out as cameras' are (picture
+    and sound), from source frame 0 and from frames whose seek rounds early (f:2 at 23.98,
+    f:7 at 29.97), where ffmpeg's constant-rate output held the first frame for two frames
+    and showed the rest of the shot a frame late."""
+    from lungecuta.comp import load_comp, resolve
+    from lungecuta.compose import raw_layers
+    from lungecuta.decode import read_raw
+    from lungecuta.media import Project, original
+
+    from clips import paced_clip, write_record
+
+    for key, rate, frames in (("P24", "24000/1001", 48), ("P60", "60000/1001", 96), ("P30", "30000/1001", 60)):
+        write_record(cut_project, paced_clip(cut_project / "footage" / f"{key}.mov", rate=rate, frames=frames))
+    comp = comp_json(end="f:60", markers=[])
+    comp["layers"] = [comp["layers"][0], *(
+        {"id": layer, "type": "footage", "media": media, "start": start, "out": out, "source_start": source, **more}
+        for layer, media, start, out, source, more in (
+            ("a", "P24", "f:0", "f:30", "f:2", {}),
+            ("b", "P24", "f:30", "f:30", "f:2", {"retime": "blend"}),
+            ("c", "P60", "f:10", "f:40", "0s", {}),
+            ("d", "P30", "f:20", "f:40", "f:7", {}),
+        ))]
+    put_comp(cut_project, comp)
+    project = Project.load(cut_project)
+    resolved = resolve(project, load_comp(project, "main"))
+    seeks, shown = {}, []
+    for index, raws in enumerate(raw_layers(project, resolved)):
+        for cut, sources in raws:
+            wanted = cut.samples(index)
+            assert [weight for _, weight in sources] == [weight for _, weight in wanted], (cut.layer.id, index)
+            for (data, _), (frame, _) in zip(sources, wanted):
+                video = cut.record.probe.video
+                if (cut.record.key, frame) not in seeks:
+                    seeks[cut.record.key, frame] = read_raw(original(project, cut.record), frame, rate=cut.media_rate,
+                                                            size=video.size, pix_fmt=video.pix_fmt)
+                assert data == seeks[cut.record.key, frame], (cut.layer.id, index, frame)
+                shown.append(cut.layer.id)
+    assert {layer: shown.count(layer) for layer in "abcd"} == {"a": 30, "b": 30 + 24, "c": 40, "d": 40}

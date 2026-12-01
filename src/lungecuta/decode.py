@@ -2,11 +2,12 @@
 (docs/design/02-media.md#decode)."""
 from __future__ import annotations
 
+import math
 import os
 import re
 import subprocess
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from fractions import Fraction
 from pathlib import Path
@@ -101,6 +102,32 @@ def seek_seconds(index: int, rate: Fraction) -> str:
     before frame N lands on N (checked against a sequential decode; a media test)."""
     seconds = max(Fraction(0), (index - Fraction(1, 2)) / rate)
     return f"{float(seconds):.6f}"
+
+
+def file_start(path: Path) -> int:
+    """The file's start time in microseconds, which ffmpeg's input seek counts from (the
+    earliest of its streams' starts); a file that states none is counted from 0, as ffmpeg
+    does (fftools/ffmpeg_demux.c)."""
+    text = run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "csv=p=0",
+                str(path)]).stdout.decode().strip()
+    if text == "N/A":
+        return 0
+    micros = Fraction(text) * 1_000_000
+    assert micros.denominator == 1, f"{path.name}: start time {text} is not in whole microseconds"
+    return int(micros)
+
+
+def seek_ticks(index: int, rate: Fraction, time_base: Fraction, start: int) -> int:
+    """Where the seek to frame `index` falls in a stream's own ticks, as ffmpeg computes it
+    (FFmpeg 9.0.2, fftools/ffmpeg_demux.c): `seek_seconds` in microseconds plus the file's
+    `start` (`file_start`), rescaled to the stream's time base and rounded half away from
+    zero (av_rescale_q). Every timestamp is moved back by it, and the trim of an accurate
+    seek keeps the frames then at or after zero (libavfilter/trim.c)."""
+    micros = Fraction(seek_seconds(index, rate)) * 1_000_000 + start
+    assert micros.denominator == 1, f"seek {seek_seconds(index, rate)} is not in whole microseconds"
+    ticks = micros / 1_000_000 / time_base
+    whole = math.floor(abs(ticks) + Fraction(1, 2))
+    return whole if ticks >= 0 else -whole
 
 
 # BT.709 and BT.2020 non-constant luminance, ITU-T H.273 V4 Table 4 (MatrixCoefficients 1
@@ -255,6 +282,75 @@ def read_raw(path: Path, index: int, *, rate: Fraction, size: tuple[int, int], p
     expected = Layout.of(pix_fmt).frame_bytes(size)
     assert len(out) == expected, f"expected one {size[0]}x{size[1]} {pix_fmt} frame from {path.name}, got {len(out)} bytes"
     return out
+
+
+def raw_span(path: Path, first: int, last: int, *, rate: Fraction, size: tuple[int, int],
+             pix_fmt: str) -> Iterator[bytes]:
+    """Frames `first` to `last` in order, each the frame `read_raw` gives for it, from one
+    decode that starts at the seek to `first` instead of a seek per frame. The decode hands
+    over every frame once with its own timestamp, and frame N is the first decoded frame at
+    or after where a seek to N falls (`seek_ticks`), so a source whose frames are not
+    evenly spaced shows what a seek shows. ffmpeg's own constant-rate output is not used:
+    it repeats the first frame when that sits half an output frame or more after the seek,
+    as a seek half a frame before it leaves to rounding, and the rest of the shot then
+    comes a frame late."""
+    assert 0 <= first <= last, f"frames {first} to {last}"
+    frame_bytes = Layout.of(pix_fmt).frame_bytes(size)
+    start = file_start(path)
+    index = first
+    while index <= last:
+        reached = yield from _span_pass(path, index, last, rate=rate, pix_fmt=pix_fmt, frame_bytes=frame_bytes,
+                                        start=start)
+        assert reached > index, f"{path.name}: frame {index} did not arrive from ffmpeg"
+        index = reached
+
+
+def _span_pass(path: Path, index: int, last: int, *, rate: Fraction, pix_fmt: str, frame_bytes: int,
+               start: int) -> Generator[bytes, None, int]:
+    """One decode from the seek to `index`, of as many frames as are left to `last` (all of
+    them unless the source's frames come closer together than `rate`): each frame's
+    timestamp arrives on a pipe of its own just before the frame (`-stats_enc_pre`, in the
+    stream's ticks after the seek moved them), and the frame is yielded for every frame
+    number from `index` on whose seek it is the first at or after. Returns the first frame
+    number it did not reach."""
+    count = last - index + 1
+    stats_read, stats_write = os.pipe()
+    args = [tool("ffmpeg"), "-v", "error", "-noautorotate", "-ss", seek_seconds(index, rate), "-i", str(path),
+            "-map", "0:v:0", "-fps_mode", "passthrough", "-enc_time_base", "filter",
+            "-stats_enc_pre_fmt", "{pts} {tb} {tbi}", "-stats_enc_pre", f"pipe:{stats_write}",
+            "-frames:v", str(count), "-f", "rawvideo", "-pix_fmt", pix_fmt, "-"]
+    with tempfile.TemporaryFile() as log, os.fdopen(stats_read, "rb") as stats:
+        with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log,
+                              pass_fds=(stats_write,)) as process:
+            os.close(stats_write)
+            origin = time_base = previous = None
+            for arrived in range(count):
+                line = stats.readline()
+                if not line:
+                    break
+                stated_pts, stated_base, decoded_base = line.decode().split()
+                data = process.stdout.read(frame_bytes)
+                assert len(data) == frame_bytes, (
+                    f"{path.name}: frame {arrived} of the decode from frame {index} did not arrive; {_reported(log)}"
+                )
+                pts = int(stated_pts)
+                if origin is None:
+                    # the seek moved the timestamps in the decoder's time base, so they are read in it
+                    time_base = Fraction(stated_base)
+                    assert Fraction(decoded_base) == time_base, (
+                        f"{path.name}: timestamps in {stated_base}, decoded in {decoded_base}")
+                    origin = seek_ticks(index, rate, time_base, start)
+                assert Fraction(stated_base) == time_base and (previous is None or pts > previous), (
+                    f"{path.name}: decoded timestamps {previous} then {pts} in {stated_base} do not go forward"
+                )
+                previous = pts
+                while index <= last and pts >= seek_ticks(index, rate, time_base, start) - origin:
+                    yield data
+                    index += 1
+            rest, more = process.stdout.read(), stats.read()
+        assert process.returncode == 0 and not _reported(log), f"ffmpeg failed reading {path.name}: {_reported(log)}"
+        assert not rest and not more, f"{path.name}: ffmpeg sent more frames than asked for"
+    return index
 
 
 def read_rgb(

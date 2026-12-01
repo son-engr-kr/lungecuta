@@ -1,13 +1,17 @@
 """Y'CbCr to R'G'B' as lungecuta does it: the decoder's own planes, chroma brought to every pixel
-by linear interpolation where the stream says it sits, then ITU-T H.273 V4."""
+by linear interpolation where the stream says it sits, then ITU-T H.273 V4; and which frame a
+decode from a seek gives for each frame number."""
 import hashlib
 import subprocess
+from fractions import Fraction
 
 import numpy as np
 import pytest
 
-from lungecuta.decode import KR_KB, Layout, frame_rgb, to_rgb, upsample
+from lungecuta.decode import KR_KB, Layout, frame_rgb, raw_span, read_raw, seek_seconds, seek_ticks, to_rgb, upsample
 from lungecuta.tools import tool
+
+from clips import SIZE, paced_clip
 
 
 def codes(y, cb, cr):
@@ -146,3 +150,57 @@ def test_a_full_range_yuvj420p_clip_is_read_at_full_range(tmp_path):
     rgb = read_rgb(clip, 0, rate=Fraction(24000, 1001), size=(64, 32), pix_fmt="yuvj420p", matrix="bt709",
                    range_="full", chroma_location="left")
     assert np.allclose(rgb[:, :28], 0, atol=1e-6) and np.allclose(rgb[:, 36:], 1, atol=1e-6)
+
+
+def test_a_seek_falls_where_ffmpeg_puts_it():
+    """In the stream's ticks: the seek in microseconds plus the file's start time, rounded
+    half away from zero."""
+    rate, tick = Fraction(24000, 1001), Fraction(1, 24000)
+    # frame 2's seek, 0.062562 s, is 1501.488 ticks: frame 2 (2002) sits 501 ticks after
+    # it, more than half its 1001; frame 3's, 0.104271 s, is 2502.504, and frame 3 sits 500 after
+    assert (seek_seconds(2, rate), seek_ticks(2, rate, tick, 0)) == ("0.062562", 1501)
+    assert (seek_seconds(3, rate), seek_ticks(3, rate, tick, 0)) == ("0.104271", 2503)
+    assert seek_ticks(0, Fraction(1), Fraction(1, 2), 250_000) == 1
+    assert seek_ticks(0, Fraction(1), Fraction(1, 2), -250_000) == -1
+
+
+def test_a_decode_from_a_seek_gives_each_frame_what_a_seek_to_it_gives(tmp_path):
+    """The render's decode of a shot (`raw_span`) against a seek per frame (`read_raw`, what
+    `still` and `verify` read), from each of the first twelve frames of a clip laid out as
+    the cameras' are. ffmpeg's constant-rate output, which renders read before, repeated
+    the first frame whenever its seek rounded early (frame 2 here, as on the a7C II's and
+    the Osmo Pocket 4P's 23.98p clips), and the rest of the shot came a frame late."""
+    rate, frames = Fraction(24000, 1001), 24
+    clip = paced_clip(tmp_path / "c.mov", rate="24000/1001", frames=frames)
+    seeks = [read_raw(clip, n, rate=rate, size=SIZE, pix_fmt="yuv420p") for n in range(frames)]
+    assert len(set(seeks)) == frames
+    for first in range(12):
+        assert list(raw_span(clip, first, frames - 1, rate=rate, size=SIZE, pix_fmt="yuv420p")) == seeks[first:], first
+    before = subprocess.run([tool("ffmpeg"), "-v", "error", "-ss", seek_seconds(2, rate), "-i", str(clip), "-map", "0:v:0",
+                             "-frames:v", "3", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"],
+                            capture_output=True, check=True).stdout
+    size = len(seeks[0])
+    assert [before[k * size:(k + 1) * size] for k in range(3)] == [seeks[2], seeks[2], seeks[3]]
+
+
+# A phone's variable rate, in 1/600 s: seven frames at 24 fps, then 30 fps with two frames
+# missing after frame 39, ten frames at 60 fps from frame 60, and 30 fps again from 70.
+UNEVEN = "if(lt(N,7),N*25,if(lt(N,40),175+(N-7)*20,if(lt(N,60),875+(N-40)*20,if(lt(N,70),1275+(N-60)*10,1375+(N-70)*20))))"
+
+
+def test_unevenly_spaced_frames_come_as_a_seek_shows_them(tmp_path):
+    """Read at 30 fps, a seek shows the first frame at or after each frame number's time:
+    one frame twice across the gap, and only every other frame of the run at 60. The
+    decode from a seek gives the same, by each frame's timestamp, including where a decode
+    of as many frames as numbers ends before the last; counting decoded frames would not."""
+    rate, last = Fraction(30), 88  # frame 88's seek, 87.5/30 s, is the last with a frame after it
+    clip = paced_clip(tmp_path / "v.mov", rate="30", frames=90, ticks=UNEVEN)
+    seeks = [read_raw(clip, n, rate=rate, size=SIZE, pix_fmt="yuv420p") for n in range(last + 1)]
+    every = subprocess.run([tool("ffmpeg"), "-v", "error", "-i", str(clip), "-map", "0:v:0", "-fps_mode", "passthrough",
+                            "-f", "rawvideo", "-pix_fmt", "yuv420p", "-"], capture_output=True, check=True).stdout
+    size = len(seeks[0])
+    decoded = [every[k * size:(k + 1) * size] for k in range(90)]
+    assert len(set(seeks)) < len(seeks) and set(decoded) - set(seeks)  # repeated and passed over
+    assert seeks != decoded[:last + 1]
+    for first in (0, 5, 38, 41, 59, 63, 70):
+        assert list(raw_span(clip, first, last, rate=rate, size=SIZE, pix_fmt="yuv420p")) == seeks[first:], first

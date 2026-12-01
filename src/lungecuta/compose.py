@@ -10,7 +10,6 @@ source time (D12, *proposed*).
 from __future__ import annotations
 
 import math
-import subprocess
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 
@@ -18,21 +17,21 @@ import numpy as np
 
 from . import color, fx, grade, graphics, overlays
 from .comp import Cut, Nest, Overlay, Placement, Resolved
-from .decode import Layout, frame_rgb, read_raw, seek_seconds
+from .decode import frame_rgb, raw_span, read_raw
 from .geometry import mask_alpha, oriented, place
 from .media import Project
 from .parallel import in_order
 from .ticks import ticks_per_frame
-from .tools import tool
 
 IDENTITY = ((0.5, 0.5), (1.0, 1.0), 1.0, (0.5, 0.5), 0.0)  # position, scale, opacity, anchor, rotation
 
 
 def _cut_frames(project: Project, cut: Cut) -> Iterator[list[tuple[bytes, float]]]:
     """For each comp frame of a cut, in order, the raw source frames it shows (in the
-    decoder's own format) with their weights. When the source never goes back, one pass
-    decodes it from the first frame needed, keeping the frames still to be shown; a layer
-    that plays backwards is read by a seek per frame."""
+    decoder's own format) with their weights, each the frame a seek to it shows (`still`,
+    `verify`). When the source never goes back, one decode from the first frame needed
+    gives them (`raw_span`), keeping the frames still to be shown; a layer that plays
+    backwards is read by a seek per frame."""
     from .media import original
 
     video = cut.record.probe.video
@@ -43,27 +42,18 @@ def _cut_frames(project: Project, cut: Cut) -> Iterator[list[tuple[bytes, float]
                    for index, weight in cut.samples(frame)]
         return
     first, last = cut.source_frames
-    frame_size = Layout.of(video.pix_fmt).frame_bytes(video.size)
-    args = [tool("ffmpeg"), "-v", "error", "-noautorotate", "-ss", seek_seconds(first, cut.media_rate),
-            "-i", str(path), "-map", "0:v:0", "-frames:v", str(last - first + 1),
-            "-f", "rawvideo", "-pix_fmt", video.pix_fmt, "-"]
-    with subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:
+    with _closing(raw_span(path, first, last, rate=cut.media_rate, size=video.size, pix_fmt=video.pix_fmt)) as span:
         held: dict[int, bytes] = {}
         decoded = first - 1
         for frame in range(cut.first, cut.end):
             wanted = cut.samples(frame)
             while decoded < wanted[-1][0]:
-                data = process.stdout.read(frame_size)
-                assert len(data) == frame_size, f"layer {cut.layer.id}: frame {decoded + 1} did not arrive"
                 decoded += 1
-                held[decoded] = data
+                held[decoded] = next(span)
             yield [(held[index], weight) for index, weight in wanted]
             for index in [k for k in held if k < wanted[0][0]]:
                 del held[index]
-        rest = process.stdout.read()
-        error = process.stderr.read().decode(errors="replace").strip()
-    assert process.returncode == 0 and not error, f"ffmpeg failed reading {cut.record.key}: {error}"
-    assert not rest, f"layer {cut.layer.id}: ffmpeg sent more frames than asked for"
+        assert next(span, None) is None, f"layer {cut.layer.id}: the decode had frames left"
 
 
 def blended(project: Project, frames: list[tuple[np.ndarray, float]]) -> np.ndarray:

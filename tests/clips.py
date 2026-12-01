@@ -40,6 +40,20 @@ def make_clip(path: Path, rotation: int | None = None, *, hflip: bool = False, f
     return path
 
 
+def paced_clip(path: Path, *, rate: str, frames: int, ticks: str | None = None) -> Path:
+    """A clip laid out as a camera's is, picture and sound (ffmpeg treats a file of one
+    stream differently), long-GOP lossless H.264 whose every frame differs from the others:
+    frames at `rate`, or with `ticks` (an ffmpeg expression of the frame number N) each
+    frame's timestamp in 1/600 s, unevenly spaced as a phone's variable rate is."""
+    timing = ["-vf", f"settb=1/600,setpts='{ticks}'", "-fps_mode", "passthrough", "-enc_time_base", "1/600",
+              "-video_track_timescale", "600"] if ticks else []
+    run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i",
+         f"color=gray:size={SIZE[0]}x{SIZE[1]}:rate={rate},geq=lum='mod(X+N*7\\,256)':cb=128:cr=128",
+         "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-frames:v", str(frames), *timing, "-shortest",
+         "-c:v", "libx264", "-qp", "0", "-g", "12", "-bf", "2", "-pix_fmt", "yuv420p", "-c:a", "pcm_s16le", str(path)])
+    return path
+
+
 CLICK = 1.0  # seconds of the sound a clip with sound has its one click at
 
 
