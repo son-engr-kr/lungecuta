@@ -44,8 +44,8 @@ def test_tiles_are_320_on_the_long_side_unless_told():
     assert tile_size((2160, 3840), None) == (180, 320)
     assert tile_size((128, 72), None) == (128, 72)  # never enlarged
     assert tile_size((3840, 2160), 90) == (160, 90)
-    with pytest.raises(AssertionError, match="not a whole number"):
-        tile_size((2940, 1912), None)
+    assert tile_size((2940, 1912), None) == (320, 208)  # a screen recording: 208.11 lines
+    assert tile_size((1280, 534), 180) == (431, 180)
 
 
 def test_labels_and_page_names():

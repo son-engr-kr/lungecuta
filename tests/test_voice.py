@@ -160,7 +160,8 @@ def test_lint_asks_no_licence_of_a_voice_over_line(said):
 def test_fetching_checks_each_file_and_discards_another(tmp_path, monkeypatch):
     monkeypatch.setattr(voice, "CACHE", tmp_path)
     good = {f.name: f"{f.name} bytes".encode() for f in voice.FILES}
-    files = tuple(voice.ModelFile(name, len(data), hashlib.sha256(data).hexdigest()) for name, data in good.items())
+    files = tuple(voice.ModelFile(name, len(data), hashlib.sha256(data).hexdigest(), f"{voice.RELEASE}/{name}")
+                  for name, data in good.items())
     monkeypatch.setattr(voice, "FILES", files)
     served = []
 

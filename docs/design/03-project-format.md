@@ -183,8 +183,16 @@ declared ([04-color.md](04-color.md#operations-come-from-opencolorio)); or a nod
 ([04-color.md](04-color.md#node-graph)). The example's separate file
 (`grades/shot3.json`) and qualifier keys come later in M4.
 Footage layers also take `motion_blur`, `{ "shutter_deg": 180 }` (degrees of a frame,
-0 to 720, a constant or keys), the layer's own movement averaged over that shutter
-([06-editing.md](06-editing.md#motion-blur)).
+0 to 720, a constant or keys), the layer's own movement averaged over that shutter, and
+with `footage: true` what moves in the footage too, at `samples` moments
+([06-editing.md](06-editing.md#motion-blur)); a precomp takes `shutter_deg` alone, for the
+layer's own movement. `step` holds each picture for that many comp frames
+([06-editing.md](06-editing.md#held-pictures)).
+Footage, graphics and precomp layers take `styles`, any number of placed styles acting
+together ([below](#m2s-part-of-styles)), and `blend: "add"`, the layer's light added to what
+is under it ([06-editing.md](06-editing.md#added-light)); footage and precomps take
+`transform.edges: "mirror"`, the picture reflected beyond its frame so that a layer thrown
+about shows no black ([06-editing.md](06-editing.md#mirrored-edges)).
 Footage layers also take `sound`, `{ "gain": -6 }` (and `pan`, `fade_in`, `fade_out`, as
 an audio layer's): the clip's own sound, played with its picture; absent, the layer is
 silent ([07-audio.md](07-audio.md#location-sound)).
@@ -196,7 +204,10 @@ combined with the masks before it by `mode`: `add` (a + b - ab), `subtract` (a (
 `intersect` (a b), starting from nothing (D15: the ramp and the formulas follow the
 names, not a measurement of After Effects). The mask is the layer's own alpha, resampled
 with its colour through scale and rotation (`src/lungecuta/geometry.py`); `lungecuta op masks`
-replaces the list, and FCPXML refuses masks. A `comp` layer places another comp (`comp`: its id, listed in `project.json`) with
+replaces the list, and FCPXML refuses masks. On footage and precomps, and in a grade node's
+`window`, a mask may also be a matte found in the picture, `{ "shape": "person" }` or
+`"subject"`, with `grow`, `feather`, `invert` and `mode`
+([06-editing.md](06-editing.md#subject-mattes)). A `comp` layer places another comp (`comp`: its id, listed in `project.json`) with
 `start`, `in`, `out`, `transform`, `masks` and `markers`: comp frame f shows the precomp's
 frame whose interval holds layer time `f - start` (the source-time rule, D12, *proposed*), the
 precomp composited in the working space with its coverage, transparent where it has
@@ -666,11 +677,33 @@ editing a style changes what every placement shows. A style may also hold `rotat
 outside it), each value moved from its neutral by the intensity, `neutral + intensity
 (v - neutral)`.
 
+Two tracks more, written with the techniques ([11-craft.md](11-craft.md#techniques)):
+`position` (x and y added to the layer's, fractions of the comp's width and height) and
+`exposure` (stops added in linear light, 1 doubling the light; one value a frame, taken after
+the grade and not averaged over the shutter; footage and precomps, *proposed*).
+
+A layer's `styles` is a list of `{ "style", "at", "overrides" }`, none of them with a speed
+track, since speed is the layer's `time`. They act together on top of the transform:
+positions and rotations are added, scales and opacities multiplied, stops added, and of the
+shutters acting at a time the widest holds (*proposed*). `lungecuta op style` puts a style with
+a speed track on `time` and any other into `styles`, replacing the same style at the same
+place; `lungecuta op unstyle` takes off one or all.
+
+`anchor: "cut"` is for a move that belongs to a cut and not to the beat it is near: it lands
+at any time, on the first frame at or after it, as a cut does, so that a key at 0 is on the
+first frame of the shot that begins there. `anchor: "beat"` lands on the beat exactly, which
+is between frames (*proposed*).
+
+`made_by` names the technique that wrote a style, the values it was given and a digest of what
+they came to (`was`), by which the same move finds its file again, an edited one included, and
+the same values in a comp of another rate or tempo do not
+([11-craft.md](11-craft.md#techniques)). It changes nothing in what the style does.
+
 ## Validation
 
 `lungecuta validate` checks a project against the schema and then against meaning: every
-reference resolves, every clip has a decided colour space, every placement has enough
-source, every beat literal falls inside the beat grid, no source-time field and no field
+reference resolves, every technique in `techniques/` reads, every clip has a decided colour
+space, every placement has enough source, every beat literal falls inside the beat grid, no source-time field and no field
 the grid depends on is a beat literal, every layer has `in` at most `out`, a layer with
 `remap` keys has no `source_start`, every expression parses. The UI runs the same check
 on load and after every external change.

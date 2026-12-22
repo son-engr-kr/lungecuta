@@ -32,8 +32,8 @@ This directory is a lungecuta project: a music-driven video edit kept as JSON fi
 you, an agent, and a person edit together. The person watches and listens in the editor
 (`lungecuta serve`; from another machine, `lungecuta serve --host 0.0.0.0` or the machine's Tailscale
 address); you read and write the files and use `lungecuta` to see and check what they mean.
-Every `lungecuta` command prints one JSON object (a failure too: `{{"ok": false, "error": {{...}}}}`, its
-message and traceback); `lungecuta COMMAND --help` says exactly what it does,
+Every `lungecuta` command prints one JSON object (a failure too: `{{"ok": false, "error": {{...}}}}`, whose
+message says what is wrong; the traceback goes to stderr); `lungecuta COMMAND --help` says exactly what it does,
 `lungecuta commands` lists every command with its arguments and options as JSON, and
 `lungecuta schema` prints the JSON Schema of every file. The same commands are MCP tools when
 `lungecuta mcp` runs (this project's `.mcp.json` starts it for Claude Code, and its
@@ -60,7 +60,7 @@ spans from its `start`: `b:4` there is four beats on.
 `lungecuta status` lists the media (and which clips are usable), the comps with their length,
 layers and markers, the editor changes you have not seen, and whether each render in the
 cache still matches its comp. `lungecuta validate` checks every file. `lungecuta doctor` checks
-the machine (the pinned ffmpeg, Chromium, the beat model) and says what to run when a part is
+the machine (the pinned ffmpeg, Chromium, the models) and says what to run when a part is
 missing; `lungecuta setup` fetches it. Every lungecuta command you run here is logged with its
 time, and `lungecuta stages --comp COMP` gives the time the edit has taken by stage
 (material, cutting, grading, graphics, audio, review, rendering); give it to the person
@@ -73,10 +73,13 @@ when they ask how long the edit took.
    selected layer and the range they marked with I and O. That is what "here", "this
    shot" and "this part" mean; `marked` gives the range as `--from` and `--to`.
 2. Prefer `lungecuta op OP COMP ...` (move, trim, slip, slide, roll, ripple-delete, split, snap,
-   place, cut, graphic, captions, key, unkey, move-key, set, remap, speed, style, unstyle, grade, look, unlook,
-   masks, transition, untransition, sfx, sound, duck, bed): the editor's own functions, written only if the
+   place, cut, hit, isolate, duplicate, stack, delete, graphic, params, captions, key, unkey, move-key, set,
+   remap, speed, style, unstyle, grade, look, unlook, effect, uneffect, masks, transition,
+   untransition, sfx, sound, duck, bed, batch): the editor's own functions, written only if the
    file is still the one read, the change printed in editing terms, and the layers an op made
-   named in its `added`. Edit the JSON for anything else, then run `lungecuta validate`.
+   named in its `added`. `lungecuta op batch COMP --ops '[{{"op": "split", ...}}, ...]'` runs
+   several as one edit, all or nothing. Edit the JSON for anything else, then run
+   `lungecuta validate`.
    `lungecuta new-comp NAME ... --replace` starts a comp again and `lungecuta rm-comp NAME`
    removes one, the old file kept in `cache/lungecuta/removed/`.
 3. Look at what you changed. `lungecuta sheet COMP --every b:1 --from P --to P` over the range,
@@ -87,7 +90,7 @@ when they ask how long the edit took.
 4. Sound changed: `lungecuta audio-check COMP` (cut offsets to beats and to the mix's onsets,
    level per half beat).
 5. Before showing the person: `lungecuta lint COMP`, and `lungecuta diff COMP` for what changed since
-   the last commit.
+   the last commit. Fast or bright pictures can bring on a seizure, so `lungecuta flash` the draft.
 6. Delivering: `lungecuta render COMP --preset P` (`web-h264`, `web-hevc10`, `master-prores-hq`,
    `prores-4444-alpha`), then `lungecuta verify FILE --comp COMP --preset P` and `lungecuta flash FILE`.
    Both exit with status 1 when the file fails. A change to the sound alone (music, an
@@ -102,6 +105,11 @@ when they ask how long the edit took.
    lay in one); never overwrite a version the person has seen.
 
 ## Building a cut
+
+A song need not start at its beginning. `lungecuta levels SONG` measures it bar by bar, and
+`lungecuta new-comp NAME ... --music SONG --music-from bar:53` starts the comp at its bar 53.
+In the comp every `b:` and `bar:` counts from there: that bar is the comp's `bar:0`, not its
+`bar:53`. Under a comp there is already, `lungecuta op slip COMP music --by 4s` moves the song.
 
 A large shoot (more clips than the edit will use) imports with `--no-proxy`, which skips
 each clip's proxy, the larger part of an import's time and disk; `lungecuta proxy --comp
@@ -125,10 +133,15 @@ footage itself: `lungecuta sheet --media KEY --every f:15` labels each frame wit
 beat 8 for four beats; `--to b:4` ends a layer at a position instead, as the first shot
 from `0s` needs (no beat span starts before the first beat). A whole first cut is one
 `lungecuta op cut COMP --shots '[{{"media": KEY, "at": "b:8", "for": "b:4", "source": "2.5s"}}, ...]'`,
-each shot as `place` takes it, written at once or not at all. A later layer is drawn over
-an earlier one, so shots that meet at cuts need no ordering. `lungecuta op graphic COMP
-graphics/title.html --at 0s --to b:4 --params '{{...}}'` puts a title page on top; to look at a
-page alone first, `lungecuta graphic PAGE --at 1.5 --over KEY --source 2.5s --params '{{...}}' --out t.png`
+each shot as `place` takes it, written at once or not at all. A later layer is drawn over an
+earlier one, so shots that meet at cuts need no ordering. A clip of another shape than the comp
+is placed whole, with black beside it: `--size fill` (`"size": "fill"`) fills the frame and
+cuts off the rest.
+
+A cut is moved with `lungecuta op roll COMP LEFT RIGHT --by f:-5`, and `lungecuta op trim COMP
+LAYER --in f:-5` shows more of a shot's beginning. `lungecuta op graphic COMP
+graphics/title.html --at 0s --to b:4 --params '{{...}}'` puts a title page on top, and
+`lungecuta op params COMP LAYER --params '{{"text": "NOW"}}'` changes what it was given; to look at a page alone first, `lungecuta graphic PAGE --at 1.5 --over KEY --source 2.5s --params '{{...}}' --out t.png`
 draws it at that time over a clip's frame. A photo
 (a developed JPEG, PNG or TIFF, imported like a clip) is placed with `op place` too,
 `--for b:1`, and shows as it was developed; `lungecuta still --media PHOTO --at 0s --height 540`
@@ -139,7 +152,14 @@ A speed ramp is a range at another speed: `lungecuta op speed COMP LAYER --from 
 --speed 0.4` plays that beat at 40 % and moves the rest of the shot on by the source time
 it took, so its other speeds stay; `--at P` changes the one remap segment around P, as
 dragging it in the editor's speed graph does. When the person marks the range,
-`lungecuta changes` gives it as `marked.from` and `marked.to`.
+`lungecuta changes` gives it as `marked.from` and `marked.to`. A slowed part shows some
+frames twice; `lungecuta op set COMP LAYER retime --value flow` makes the ones between
+instead, which can tear where things cross (look at them), and `--value blend` mixes them.
+
+A layer can be cut by what macOS finds in its picture: `lungecuta op masks COMP LAYER --masks
+'[{{"shape": "person"}}]'` (or `subject`; `invert`, `grow` and `feather` as with drawn shapes) keeps
+the person alone, so a title set between a shot and its cut-out copy stands behind them.
+`lungecuta op set COMP LAYER blend --value add` lays a layer on as light.
 
 A shot is silent until its own sound is on: `lungecuta op sound COMP LAYER --gain -6` plays
 the clip's audio with its picture (a cheer, a line, the room), cutting on the layer's
@@ -179,15 +199,17 @@ a grid of positions, so a slow drift (a quarter pixel a frame) moved from 0.03 t
 frame; moved by a transform on an element with `will-change: transform`, it moved 0.245 to
 0.255 px every frame. Leave `will-change` off text that grows or shrinks: it is then an
 enlargement of one rendering, and softer. Several pages may be on screen at once. Look at a
-title with `lungecuta still COMP --at P` where it comes in, holds and goes. Captures are
+title with `lungecuta still COMP --at P` where it comes in, holds and goes. The editor does
+not draw a page that lies under footage (a title behind a person) or is laid on as light:
+show the person those in a still or a draft render, and say so. Captures are
 kept in `cache/lungecuta/graphics/`, by the page, its params and every file it loaded, so a
 page is captured again only when one of those changes, and a page that throws stops the
 command at once with its error and its console.
 
-A comp's `effects` (grain, vignette, halation, rgb_split, datamosh; 05-motion-graphics.md in
-lungecuta's design documents gives each one's parameters) run inside render and still, with
-`from`, `to` and a `beats` envelope; every value is the person's look, so ask or try a few
-with `lungecuta still COMP --at P` rather than settle one.
+A comp's `effects` (grain, vignette, halation, rgb_split, datamosh; `lungecuta op effect --help`
+gives each one's parameters) run inside render and still, with `from`, `to` and a `beats`
+envelope; every value is the person's look, so ask or try a few with `lungecuta still COMP
+--at P` rather than settle one.
 
 A page's events (a label coming in, a word typed) are its layer's `markers` in the comp, in
 layer time: the page reads them as `JSON.parse(new URLSearchParams(location.search).get("markers") || "[]")`,

@@ -7,8 +7,9 @@ anchor, scale, rotation, as `compose.transform_at` gives them and `geometry.plac
 applies them) into the layer's frame as shown, in fractions of its width and height. The
 layer is a rectangle and the comp's view of it a parallelogram, so the comp is covered
 exactly when all four corners fall inside the layer; every visible frame is checked that
-way, and the frames where the source's edge shows are reported as runs. Masks, opacity and
-transitions also uncover the frame, deliberately, and are not counted here.
+way, and the frames where the source's edge shows are reported as runs, with what lies
+beyond it (`edges`: black, or the layer's reflection). Masks, opacity and transitions also
+uncover the frame, deliberately, and are not counted here.
 
 The picture is the layer's frame as shown on its first visible frame, through the output
 view, with a grid every tenth of its width and height, the comp's window on its first
@@ -93,7 +94,7 @@ def framing(project: Project, name: str, layer_id: str, at: tuple[str, ...] = ()
         entry["covered"] = covered(entry["corners"], size)
     uncovered = [index for index in range(cut.first, cut.end) if not covered(window(cut, index, comp), size)]
 
-    frame = layer_frame(project, cut, cut.first, threads)
+    frame = layer_frame(project, cut, cut.first, threads).frame
     picture_size = scaled_size(size, min(height, size[1]))
     if picture_size != size:
         frame = area_resize(frame, picture_size)
@@ -113,4 +114,5 @@ def framing(project: Project, name: str, layer_id: str, at: tuple[str, ...] = ()
     out.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(out, png8(np.asarray(image)))
     return {"png": str(out), "comp": name, "layer": layer_id, "media": cut.record.key, "source_size": list(size),
-            "windows": windows, "uncovered": _runs(uncovered), "grid": GRID}
+            "windows": windows, "uncovered": _runs(uncovered), "grid": GRID,
+            "edges": "mirror" if cut.placement is not None and cut.placement.mirror else "black"}

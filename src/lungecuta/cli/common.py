@@ -6,7 +6,6 @@ import inspect
 import json
 import sys
 import time
-import traceback
 from pathlib import Path
 from typing import Any
 
@@ -27,18 +26,23 @@ def print_json(data: Any) -> None:
 RAN_IN = "lungecuta.ran_in"  # context meta: the project a command runs in, the command and its parameters
 
 
-def project_of(directory: Path | None) -> Project:
-    """`--project DIR`, or else the nearest project.json above the current directory. The
-    command asking is logged in that project when it ends (`activity.py`)."""
-    project = Project.load(find_project(directory or Path.cwd()))
+def _logged_in(directory: Path) -> None:
+    """Have the command that is running logged in the project at `directory` when it ends
+    (`activity.py`)."""
     context = click.get_current_context(silent=True)
     if context is not None:
         names, at = [], context
         while at.parent is not None:
             names.append(at.info_name)
             at = at.parent
-        context.meta[RAN_IN] = {"directory": project.directory, "command": " ".join(reversed(names)),
-                                "params": context.params}
+        context.meta[RAN_IN] = {"directory": directory, "command": " ".join(reversed(names)), "params": context.params}
+
+
+def project_of(directory: Path | None) -> Project:
+    """`--project DIR`, or else the nearest project.json above the current directory. The
+    command asking is logged in that project."""
+    project = Project.load(find_project(directory or Path.cwd()))
+    _logged_in(project.directory)
     return project
 
 
@@ -57,10 +61,10 @@ threads_option = click.option(
 
 class Group(click.Group):
     """The `lungecuta` group: a command that fails prints its failure as its one JSON object
-    (`{"ok": false, "error": {...}}`: the exception's type, message and traceback, whose
-    message carries a graphics page's error and console when a page failed), then fails as
-    it would have, the traceback on stderr and exit status 1 (09-agent-interface.md,
-    Output conventions). Click's own exits and usage errors pass as they are."""
+    (`{"ok": false, "error": {...}}`: the exception's type and its message, which carries a
+    graphics page's error and console when a page failed), then fails as it would have, the
+    traceback on stderr and exit status 1 (09-agent-interface.md, Output conventions).
+    Click's own exits and usage errors pass as they are."""
 
     def invoke(self, context: click.Context) -> Any:
         try:
@@ -68,8 +72,7 @@ class Group(click.Group):
         except (click.exceptions.Exit, click.exceptions.Abort, click.ClickException, SystemExit):
             raise
         except Exception as error:  # the boundary: reported in the JSON result, then raised again
-            print_json({"ok": False, "error": {"type": type(error).__name__, "message": str(error),
-                                               "traceback": traceback.format_exc()}})
+            print_json({"ok": False, "error": {"type": type(error).__name__, "message": str(error)}})
             raise
 
 
@@ -88,6 +91,42 @@ def main(context: click.Context) -> None:
         activity.record(ran["directory"], ran["command"], ran["params"], started, ok)
 
     context.call_on_close(log)
+
+
+def parameter_name(param: click.Parameter) -> str:
+    """The name a parameter has outside the command line, in the MCP tools and a batch's
+    steps: an option's long flag without its dashes (`media` for `--media`, `for` for
+    `--for`), an argument's own name."""
+    if isinstance(param, click.Option):
+        flag = max(param.opts, key=len)
+        return flag.lstrip("-").replace("-", "_")
+    return param.name
+
+
+def argv(words: list[str], command: click.Command, arguments: dict[str, Any]) -> list[str]:
+    """The command line that `arguments`, by `parameter_name`, stand for: a list repeats a
+    parameter that may be repeated, and is JSON for one that is not, as an object is."""
+    known = {parameter_name(param): param for param in command.params if param.name != "help"}
+    unknown = set(arguments) - set(known)
+    assert not unknown, (f"{' '.join(words)} has no parameter {', '.join(sorted(unknown))} "
+                         f"(it has {', '.join(name for name in known if name != 'project')})")
+    text = lambda value: json.dumps(value) if isinstance(value, (dict, list, bool)) else str(value)
+    out = list(words)
+    for name, param in known.items():
+        value = arguments.get(name)
+        if value is None:
+            continue
+        many = param.nargs == -1 or (isinstance(param, click.Option) and param.multiple)
+        values = value if many and isinstance(value, list) else [value]
+        if isinstance(param, click.Argument):
+            out += [text(v) for v in values]
+        elif param.is_flag:
+            if value:
+                out.append(max(param.opts, key=len))
+        else:
+            for v in values:
+                out += [max(param.opts, key=len), text(v)]
+    return out
 
 
 def one_of(comp: str | None, key: str | None) -> None:
@@ -113,8 +152,8 @@ def fields_help(title: str, model: type[BaseModel], only: tuple[str, ...] | None
     doc = " ".join(inspect.cleandoc(model.__doc__ or "").split())
     lines = ["\b", f"{title}: {doc}" if doc else f"{title}:"]
     for name, field in model.model_fields.items():
-        if name == "op" or (only is not None and name not in only):
+        if name in ("op", "type", "shape") or (only is not None and name not in only):  # what the title names
             continue
         default = "required" if field.default is PydanticUndefined else json.dumps(field.default)
-        lines.append(f"  {name} ({default})" + (f": {field.description}" if field.description else ""))
+        lines.append(f"  {field.alias or name} ({default})" + (f": {field.description}" if field.description else ""))
     return "\n".join(lines)

@@ -2,16 +2,18 @@
 snap to beats, and placing media (06-editing.md#edit-operations)."""
 from __future__ import annotations
 
+import json
 import re
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from ..literals import (TICKS_PER_SECONDS_STEP, Field, Frames, Seconds, format_literal, parse_literal,
-                        resolve_position, resolve_source, resolve_span, span_literal)
-from ..files import write_atomic
+                        resolve_position, resolve_source, resolve_span, source_literal, span_literal)
 from ..geometry import shown_size
 from ..media import Project, load_record
+from ..schema.comp import CompFile
 from ..ticks import TICKS_PER_SECOND, first_frame_at_or_after, parse_rate, round_half_up, ticks_per_frame
 from .edit import Edit, _delta, _resolves, span_text
 
@@ -22,34 +24,94 @@ def move(project: Project, name: str, layer_id: str, by: str, expect: str | None
     edit = Edit.open(project, name, expect)
     layer = edit.layer(layer_id)
     start = edit.start(layer)
-    edit.set_start(layer, start + _delta(edit, by, start))
+    edit.set_start(layer, start + _delta(edit, by, start), given=by)
     return edit.save()
 
 
 def trim(project: Project, name: str, layer_id: str, side: str, by: str, expect: str | None = None) -> dict[str, Any]:
-    """Move a layer's in or out point by `by`; the start, the keys and the source stay."""
+    """Move a layer's in or out point by `by`; the start, the keys and the source stay. An in point that
+    goes before the start takes the start with it (`Edit.begin_at`), and nothing else moves then either:
+    more of the beginning is seen, as far as the source has it."""
     assert side in ("in", "out"), f"a trim moves the in or the out point, not {side!r}"
     edit = Edit.open(project, name, expect)
     layer = edit.layer(layer_id)
     point = edit.start(layer) + edit.span(layer, side)
     moved = point + _delta(edit, by, point)
-    edit.set_span(layer, side, moved - edit.start(layer), given=by)
+    if side == "in":
+        _in_point(edit, layer, moved, by)
+    else:
+        edit.set_span(layer, side, moved - edit.start(layer), given=by)
     assert edit.span(layer, "in") <= edit.span(layer, "out"), f"{layer_id}: the trim puts in after out"
     return edit.save()
 
 
+def _in_point(edit: Edit, layer: dict[str, Any], position: int, by: str) -> None:
+    """Put a layer's in point at a comp position, its start with it when that is before the start."""
+    if position < edit.start(layer):
+        edit.begin_at(layer, position, by)
+        _resolves(edit.project, edit)  # its source has what comes before
+    else:
+        edit.set_span(layer, "in", position - edit.start(layer), given=by)
+
+
 def slip(project: Project, name: str, layer_id: str, by: str, expect: str | None = None) -> dict[str, Any]:
-    """Move the content under a layer's fixed in and out points: its source start
-    changes by `by` of source time (f: at the media's rate, or seconds)."""
+    """Move the content under a layer's fixed in and out points: its source start, or with
+    time remapping the source time of every key, changes by `by` of source time (f: at the
+    media's rate, or seconds)."""
     edit = Edit.open(project, name, expect)
     layer = edit.layer(layer_id)
     rate = edit.media_rate(layer)
     literal = parse_literal(by, Field.STYLE)
     assert isinstance(literal, Frames | Seconds), f"a slip is in source frames or seconds, not {by}"
     amount = literal.count * ticks_per_frame(rate) if isinstance(literal, Frames) else literal.ticks
-    source = resolve_source(parse_literal(layer["source_start"], Field.SOURCE_START), media_rate=rate)
-    edit.set_source(layer, source + amount)
+    if "source_start" in layer:
+        edit.set_source(layer, resolve_source(parse_literal(layer["source_start"], Field.SOURCE_START), media_rate=rate) + amount)
+    else:
+        keys = layer["time"]["remap"]
+        times = [resolve_source(parse_literal(key["v"], Field.SOURCE), media_rate=rate) + amount for key in keys]
+        assert min(times) >= 0, (f"{layer_id}'s remap key at {keys[times.index(min(times))]['t']} would hold a time "
+                                 f"{-min(times) / TICKS_PER_SECOND:.3f} s before its clip begins")
+        for key, ticks in zip(keys, times):
+            key["v"] = edit.source_text(layer, key["v"], ticks)
+        edit.changes.append(f"{layer_id} remap keys moved by {by} of source")
     _resolves(project, edit)  # every frame it shows is still in the clip
+    return edit.save()
+
+
+def hit(project: Project, name: str, layer_id: str, moment: str, at: str, expect: str | None = None) -> dict[str, Any]:
+    """Slip a footage layer so that its source moment `moment` (a source frame at the media's
+    rate, or seconds) is what the comp shows at `at`: a landing, a clap, a glance, put on a
+    beat. The comp frame is the one a cut at `at` lands on, the first at or after it, and
+    the layer's in and out points stay; the source start is written in frames where its
+    unit cannot hold the new one."""
+    from ..comp import resolve
+
+    edit = Edit.open(project, name, expect)
+    layer = edit.layer(layer_id)
+    assert layer["type"] == "footage", f"{layer_id} is not a footage layer"
+    assert "source_start" in layer, (f"{layer_id} is time remapped, so it has no source start to slip: move the key that "
+                                     f"holds {moment} to {at} (lungecuta op move-key), or put one there (lungecuta op key)")
+    cut = lambda: next(c for c in resolve(project, CompFile.model_validate(edit.data)).cuts if c.layer.id == layer_id)
+    shows = lambda one, start: replace(one, source_start=start).source_frame(frame)  # with that source start
+    rate = edit.media_rate(layer)
+    tick = ticks_per_frame(rate)
+    wanted = resolve_source(parse_literal(moment, Field.SOURCE), media_rate=rate) // tick
+    frame = first_frame_at_or_after(
+        resolve_position(parse_literal(at, Field.POSITION), rate=edit.rate, grid=edit.grid), edit.rate)
+    before = cut()
+    assert before.first <= frame < before.end, (
+        f"{at} is comp frame {frame}, and {layer_id} is on screen from {before.first} to {before.end - 1}")
+    by = wanted - before.source_frame(frame)
+    if by:
+        old = layer["source_start"]
+        moved = resolve_source(parse_literal(old, Field.SOURCE_START), media_rate=rate) + by * tick
+        if old.startswith("f:") or moved % TICKS_PER_SECONDS_STEP:
+            layer["source_start"] = f"f:{wanted - shows(before, 0)}"
+        else:
+            layer["source_start"] = format_literal(source_literal(moved, "s", media_rate=rate, start=True))
+        edit.changes.append(f"{layer_id} source start moved {old} to {layer['source_start']}")
+    assert cut().source_frame(frame) == wanted, f"{layer_id} shows source frame {cut().source_frame(frame)} at {at}, not {wanted}"
+    edit.changes.append(f"{layer_id} shows source frame f:{wanted} at {at}, comp frame f:{frame}")
     return edit.save()
 
 
@@ -62,7 +124,7 @@ def roll(project: Project, name: str, left_id: str, right_id: str, by: str, expe
     assert cut == edit.start(right) + edit.span(right, "in"), f"{left_id} and {right_id} do not meet at a cut"
     moved = cut + _delta(edit, by, cut)
     edit.set_span(left, "out", moved - edit.start(left), given=by)
-    edit.set_span(right, "in", moved - edit.start(right), given=by)
+    _in_point(edit, right, moved, by)
     for layer in (left, right):
         assert edit.span(layer, "in") <= edit.span(layer, "out"), f"{layer['id']}: the roll puts in after out"
     return edit.save()
@@ -87,12 +149,8 @@ def slide(project: Project, name: str, layer_id: str, by: str, expect: str | Non
     for other in before:
         edit.set_span(other, "out", begins + delta - edit.start(other), given=by)
     for other in after:
-        assert ends + delta >= edit.start(other), (
-            f"{other['id']}'s in point would move before its start, where its layer time begins; "
-            f"move {other['id']} earlier first"
-        )
-        edit.set_span(other, "in", ends + delta - edit.start(other), given=by)
-    edit.set_start(layer, start + delta)
+        _in_point(edit, other, ends + delta, by)
+    edit.set_start(layer, start + delta, given=by)
     for other in before + after:
         assert edit.span(other, "in") <= edit.span(other, "out"), f"{other['id']}: the slide puts its in after its out"
     _resolves(project, edit)
@@ -121,23 +179,66 @@ def split(project: Project, name: str, layer_id: str, at: str, expect: str | Non
     """Cut a layer in two at comp position `at`: the first part ends there and a copy
     starts there, both with the same start, source and keys, as After Effects' split does.
     The copy is named after the layer with the next free number (`shot.2`, then `shot.3`
-    for the next split, never `shot.2.2`)."""
+    for the next split, never `shot.2.2`). How the layer begins stays with the first part and
+    how it ends goes to the second (`_ends_go`), so a cut through a transition's own frames is
+    refused. The comp shows what it did."""
     edit = Edit.open(project, name, expect)
-    layer = edit.layer(layer_id)
+    split_layer(edit, edit.layer(layer_id), at)
+    _resolves(project, edit)
+    return edit.save()
+
+
+def split_layer(edit: Edit, layer: dict[str, Any], at: str) -> dict[str, Any]:
+    """`split` on an open edit: the second part."""
     point = resolve_position(parse_literal(at, Field.POSITION), rate=edit.rate, grid=edit.grid)
     start = edit.start(layer)
     assert start + edit.span(layer, "in") < point < start + edit.span(layer, "out"), (
-        f"{at} is not inside {layer_id}'s visible range"
+        f"{at} is not inside {layer['id']}'s visible range"
     )
-    base = re.sub(r"\.\d+$", "", layer_id)
-    taken = {other["id"] for other in edit.data["layers"]}
-    second = dict(layer, id=next(f"{base}.{k}" for k in range(2, 100000) if f"{base}.{k}" not in taken))
+    frame = first_frame_at_or_after(point, edit.rate)
+    for first, end in _fading(edit, layer):
+        assert not first < frame < end, (
+            f"{at} is comp frame {frame}, inside a transition of {layer['id']} (frames {first} to {end - 1}), which "
+            f"neither part would then have whole: cut at f:{first} or before, or at f:{end} or after")
+    second = copy_of(edit, layer)
     edit.set_span(layer, "out", point - start, given=at)
     second["in"] = span_text(layer.get("in"), at, point - start, start, edit.rate, edit.grid,
                              frames_land=layer["type"] == "footage")
-    edit.data["layers"].insert(edit.data["layers"].index(layer) + 1, second)
-    edit.changes.append(f"{layer_id} split at {at}: {second['id']} from {second['in']}")
-    return edit.save()
+    _ends_go(edit, layer, second, at)
+    edit.changes.append(f"{layer['id']} split at {at}: {second['id']} from {second['in']}")
+    return second
+
+
+def _fading(edit: Edit, layer: dict[str, Any]) -> list[tuple[int, int]]:
+    """The comp frames each transition fades a layer over, the first and the one after the last."""
+    from ..comp import resolve
+
+    if not any(layer["id"] in transition["layers"] for transition in edit.data.get("transitions", [])):
+        return []
+    cuts = resolve(edit.project, CompFile.model_validate(edit.data)).cuts
+    return [(first, end) for cut in cuts if cut.layer.id == layer["id"] for first, end, _, _ in cut.ramps]
+
+
+def _ends_go(edit: Edit, layer: dict[str, Any], second: dict[str, Any], at: str) -> None:
+    """At a cut through a layer nothing happens: its first part keeps the fade in of its sound and
+    the transition it comes in by, its second takes the fade out and the one it leaves by."""
+    for part, gone in ((layer, "fade_out"), (second, "fade_in")):
+        part.pop(gone, None)  # a sound's own
+        part.get("sound", {}).pop(gone, None)  # a clip's
+    for transition in edit.data.get("transitions", []):
+        if transition["layers"][0] == layer["id"] and transition["type"] != "fade_in":
+            transition["layers"][0] = second["id"]
+            edit.changes.append(f"the {transition['type'].replace('_', ' ')} of {layer['id']} is {second['id']}'s")
+
+
+def copy_of(edit: Edit, layer: dict[str, Any]) -> dict[str, Any]:
+    """A copy of a layer, put right above it and named after it with the next free number."""
+    base = re.sub(r"\.\d+$", "", layer["id"])
+    taken = {other["id"] for other in edit.data["layers"]}
+    made = json.loads(json.dumps(layer)) | {
+        "id": next(f"{base}.{k}" for k in range(2, 100000) if f"{base}.{k}" not in taken)}
+    edit.data["layers"].insert(edit.data["layers"].index(layer) + 1, made)
+    return made
 
 
 def snap(project: Project, name: str, layer_id: str, expect: str | None = None) -> dict[str, Any]:
@@ -179,9 +280,10 @@ def place(project: Project, name: str, media: str, at: str, size: str = "fit", l
     Voice-over), and its `gain` (dB), `fade_in` and `fade_out` (spans) are the audio
     layer's own fields, so a sound is placed as it plays in one edit."""
     edit = Edit.open(project, name, expect)
-    _place(project, edit, media, at, size, length, source, to, anchor, gain, fade_in, fade_out)
-    _resolves(project, edit)  # every frame it shows is in the media
-    return edit.save()
+    with edit.whole():
+        _place(project, edit, media, at, size, length, source, to, anchor, gain, fade_in, fade_out)
+        _resolves(project, edit)  # every frame it shows is in the media
+        return edit.save()
 
 
 # What `cut` takes for each shot, by the names `lungecuta op place` gives its options
@@ -194,13 +296,14 @@ def cut(project: Project, name: str, shots: list[dict[str, Any]], expect: str | 
     top: the comp is checked once and written once, or not at all if any shot fails."""
     assert shots, "a cut needs a shot"
     edit = Edit.open(project, name, expect)
-    for k, shot in enumerate(shots):
-        assert set(shot) <= SHOT_FIELDS and {"media", "at"} <= set(shot), (
-            f"shot {k}: {sorted(shot)}; a shot has media and at, and for or to, source and size ({sorted(SHOT_FIELDS)})")
-        _place(project, edit, shot["media"], shot["at"], shot.get("size", "fit"), shot.get("for"), shot.get("source"),
-               shot.get("to"), shot.get("anchor"), shot.get("gain"), shot.get("fade_in"), shot.get("fade_out"))
-    _resolves(project, edit)
-    return edit.save()
+    with edit.whole():
+        for k, shot in enumerate(shots):
+            assert set(shot) <= SHOT_FIELDS and {"media", "at"} <= set(shot), (
+                f"shot {k}: {sorted(shot)}; a shot has media and at, and for or to, source and size ({sorted(SHOT_FIELDS)})")
+            _place(project, edit, shot["media"], shot["at"], shot.get("size", "fit"), shot.get("for"), shot.get("source"),
+                   shot.get("to"), shot.get("anchor"), shot.get("gain"), shot.get("fade_in"), shot.get("fade_out"))
+        _resolves(project, edit)
+        return edit.save()
 
 
 def _place(project: Project, edit: Edit, media: str, at: str, size: str, length: str | None, source: str | None,
@@ -314,16 +417,41 @@ PHOTO_PAGE = "graphics/photo.html"  # lungecuta's page for a photo, written into
 PHOTO_FITS = {"fit": "contain", "fill": "cover", "own": "none"}  # place's sizes as the page's CSS object-fit
 
 
+def params(project: Project, name: str, layer_id: str, given: dict[str, Any], expect: str | None = None) -> dict[str, Any]:
+    """Change what a graphics layer's page is handed (a title's words, its size, its CSS): each of
+    `given` replaces the param of its name, None takes it off, and the others stay."""
+    edit = Edit.open(project, name, expect)
+    layer = edit.layer(layer_id)
+    assert layer["type"] == "graphics", f"{layer_id} is a {layer['type']} layer, and only a page has params"
+    held = dict(layer.get("params", {}))
+    said = lambda value: text if len(text := json.dumps(value, ensure_ascii=False)) <= 60 else text[:57] + "..."
+    for key, value in given.items():
+        if value is None:
+            assert key in held, f"{layer_id} has no param {key!r} to take off; it has {', '.join(sorted(held)) or 'none'}"
+            edit.changes.append(f"{layer_id} param {key} taken off (it was {said(held.pop(key))})")
+        else:
+            edit.changes.append(f"{layer_id} param {key} " + (f"changed from {said(held[key])} to" if key in held else "set to") + f" {said(value)}")
+            held[key] = value
+    layer["params"] = held
+    _resolves(project, edit)
+    return edit.save()
+
+
 def _photo(project: Project, edit: Edit, media: str, at: str, size: str, length: str | None, to: str | None) -> None:
     """A photo placed: a graphics layer of lungecuta's photo page showing it, read where it
     lies, all of it seen (`fit`), filling the frame (`fill`) or at its own pixels (`own`).
     A photo has no length of its own, so it needs one. The page is written into
     `graphics/` the first time; one already there is the project's and is kept."""
     assert length is not None or to is not None, f"{media} is a photo: give how long it shows (--for or --to)"
-    page = project.directory / PHOTO_PAGE
-    if not page.exists():
-        write_atomic(page, (Path(__file__).resolve().parents[1] / "web" / "photo.html").read_text())
+    _own_page(edit, PHOTO_PAGE)
     _graphic(project, edit, PHOTO_PAGE, at, length, {"media": media, "fit": PHOTO_FITS[size]}, to, media)
+
+
+def _own_page(edit: Edit, page: str) -> None:
+    """lungecuta's own page, written into a project the first time it is placed."""
+    path = edit.project.directory / page
+    if not path.exists():
+        edit.beside(path, (Path(__file__).resolve().parents[1] / "web" / path.name).read_text(encoding="utf-8"))
 
 
 CAPTIONS_PAGE = "graphics/captions.html"  # lungecuta's captions page, written into a project that places captions
@@ -368,14 +496,13 @@ def captions(project: Project, name: str, lines: list[dict[str, Any]] | None, cs
         if "class" in line:
             item["class"] = line["class"]
         shown.append(item)
-    page = project.directory / CAPTIONS_PAGE
-    if not page.exists():
-        write_atomic(page, (Path(__file__).resolve().parents[1] / "web" / "captions.html").read_text())
-    _graphic(project, edit, CAPTIONS_PAGE, lines[first]["at"], None, {"lines": shown, "css": css},
-             lines[last]["to"], "captions")
-    edit.changes[-1] += f", {len(lines)} line{'s' if len(lines) != 1 else ''}"
-    _resolves(project, edit)
-    return edit.save()
+    with edit.whole():
+        _own_page(edit, CAPTIONS_PAGE)
+        _graphic(project, edit, CAPTIONS_PAGE, lines[first]["at"], None, {"lines": shown, "css": css},
+                 lines[last]["to"], "captions")
+        edit.changes[-1] += f", {len(lines)} line{'s' if len(lines) != 1 else ''}"
+        _resolves(project, edit)
+        return edit.save()
 
 
 CAPTION_UNITS = ("line", "sentence")

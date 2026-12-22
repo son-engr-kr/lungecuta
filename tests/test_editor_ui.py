@@ -473,3 +473,65 @@ def test_only_the_pages_near_the_playhead_are_open(page, cut_project):
     assert src.startswith(f"http://127.0.0.1:{page.evaluate('state.project.graphics_port')}/")
     page.evaluate("show(0)")
     assert page.evaluate("state.graphics.get('late').frame === null && !state.ready.has('late')")
+
+
+def test_the_inspector_sets_how_a_shot_is_laid_held_and_blurred(page, cut_project):
+    """The controls of a footage layer that are a word or a number of its own, each written to the
+    comp and taken off again, and a mask of the person."""
+    click_layer(page, "shot1")
+    page.wait_for_function("document.querySelector('#inspector h2')?.textContent.startsWith('shot1')")
+
+    def row(name):
+        return page.locator(f"#inspector .row:has(> span:text-is('{name}'))")
+
+    for name, value, written in (("blend", "add", lambda layer: layer.get("blend")),
+                                 ("edges", "mirror", lambda layer: (layer.get("transform") or {}).get("edges")),
+                                 ("retime", "blend", lambda layer: layer.get("retime"))):
+        row(name).locator("select").select_option(value)
+        until(page, cut_project, lambda layer: written(layer) == value, name)
+        assert row(name).locator("select").input_value() == value
+        row(name).locator("select").select_option("")
+        until(page, cut_project, lambda layer: written(layer) is None, f"{name} taken off")
+
+    row("step").locator("input").fill("2")
+    row("step").locator("input").press("Enter")
+    until(page, cut_project, lambda layer: layer.get("step") == 2, "the held pictures")
+
+    row("shutter").locator("input[type=number]").first.fill("180")
+    row("shutter").locator("input[type=number]").first.press("Enter")
+    until(page, cut_project, lambda layer: "motion_blur" in layer, "the shutter")
+    row("footage").locator("input").check()
+    until(page, cut_project, lambda layer: layer["motion_blur"].get("footage") is True, "the footage's blur")
+    row("samples").locator("input").fill("4")
+    row("samples").locator("input").press("Enter")
+    until(page, cut_project, lambda layer: layer["motion_blur"].get("samples") == 4, "its samples")
+
+    page.get_by_role("button", name="Add person").click()
+    until(page, cut_project, lambda layer: [mask["shape"] for mask in layer.get("masks", [])] == ["person"], "the matte")
+    assert row("grow").count() == 1 and row("centre").count() == 0  # it is found, so it has no place of its own
+
+
+def test_styles_on_one_layer_are_listed_and_taken_off_one_by_one(page, cut_project):
+    push = {"id": "push", "name": "a push", "anchor": "beat",
+            "tracks": {"scale": [{"at": "b:0", "v": 1.1}, {"at": "b:1", "v": 1.0, "ease": "out"}]}}
+    kick = {"id": "kick", "name": "a kick on the cut", "anchor": "cut",
+            "tracks": {"position": [{"at": "f:0", "v": [0.1, 0]}, {"at": "f:4", "v": [0, 0], "ease": "out"}]}}
+    for style in (push, kick):
+        (cut_project / "styles" / f"{style['id']}.json").write_text(json.dumps(style))
+    page.wait_for_function("state.styles.length === 3", timeout=10000)
+    click_layer(page, "shot1")
+    page.wait_for_function("document.querySelector('#inspector h2')?.textContent.startsWith('shot1')")
+    page.evaluate("show(20)")
+    placed = lambda layer: [(one["style"], one["at"]) for one in layer.get("styles", [])]
+    choose = page.locator("#inspector select").filter(has=page.locator("option[value=push]"))
+    choose.select_option("push")
+    page.get_by_role("button", name="Place on beat").click()
+    until(page, cut_project, lambda layer: len(placed(layer)) == 1, "the push")
+    choose.select_option("kick")
+    page.get_by_role("button", name="Place on beat").click()
+    until(page, cut_project, lambda layer: len(placed(layer)) == 2, "the kick")
+    (_, on_beat), (_, at_playhead) = placed(shot1(cut_project))
+    # one on a beat, one where the playhead is: frame 20, counted from the shot's start on b:0 (0.25 s)
+    assert on_beat.startswith("b:") and at_playhead == "0.41733s"
+    page.locator("#inspector .row", has_text="style push").locator("button.key").click()
+    until(page, cut_project, lambda layer: placed(layer) == [("kick", at_playhead)], "taking one off")

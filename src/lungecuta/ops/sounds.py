@@ -24,24 +24,26 @@ ROTATION = 7  # sound k of n is (k * 7) mod n, the rule past edits used (07-audi
 
 
 def _events(edit: Edit, on: str, first: int, last: int, layer: str | None = None, named: str | None = None) -> list[str]:
-    """The comp positions of a kind of event inside [first, last), as literals: each cut (a
-    footage layer's first frame, after the comp's), each beat or downbeat, each marker
+    """The comp positions of a kind of event inside [first, last), as literals: each cut a
+    viewer sees (`pictures.cuts`), each beat or downbeat, each marker
     (only those of layer `layer`, `""` for the comp's own, and only those named `named`, if
-    given): a graphics layer's markers are its page's events (05-motion-graphics.md)."""
+    given): a graphics layer's markers are its page's events (05-motion-graphics.md). Markers of
+    one name on one frame are one event: a page split in two or copied has all of them twice."""
     from ..comp import resolve
 
     resolved = resolve(edit.project, edit.comp)
     tick = ticks_per_frame(edit.rate)
     if on == "cuts":
-        frames = sorted({cut.cut_frame for cut in resolved.cuts
-                         if cut.cut_frame > 0 and first <= cut.cut_frame * tick < last})
-        return [f"f:{frame}" for frame in frames]
+        from ..pictures import cuts
+
+        return [f"f:{shot.first}" for shot in cuts(resolved) if first <= shot.first * tick < last]
     assert on == "markers" or (layer is None and named is None), "--layer and --named pick markers"
     if on == "markers":
         assert layer in (None, "") or any(layer == other.id for other in edit.comp.layers), (
             f"comp {edit.name} has no layer {layer!r}")
-        return [f"f:{at.frame}" for at in resolved.markers if first <= at.frame * tick < last
-                and (layer is None or at.layer == (layer or None)) and (named is None or at.marker.name == named)]
+        found = [(at.frame, at.marker.name) for at in resolved.markers if first <= at.frame * tick < last
+                 and (layer is None or at.layer == (layer or None)) and (named is None or at.marker.name == named)]
+        return [f"f:{frame}" for frame, _ in dict.fromkeys(found)]
     assert edit.grid is not None, f"comp {edit.name} has no beat grid for {on}"
     if on == "beats":
         return [f"b:{k}" for k, t in enumerate(edit.grid.times) if first <= t < last]

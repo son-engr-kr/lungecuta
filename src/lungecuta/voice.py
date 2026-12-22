@@ -22,14 +22,11 @@ same line, voice, speed, seed and thread count give the same samples (`bench/voi
 from __future__ import annotations
 
 import contextlib
-import fcntl
 import hashlib
 import json
 import os
 import re
 import sys
-import urllib.request
-from dataclasses import dataclass
 from functools import lru_cache
 from importlib.metadata import version
 from pathlib import Path
@@ -44,7 +41,7 @@ from .music import wav_bytes
 from .probe import probe
 from .schema.media import FileStat, MediaKey, MediaPath, MediaRecord, Speech, SpokenToken
 from .schema.project import PROJECT_ROOT
-from .tools import CACHE, _CHUNK, _sha256
+from .tools import CACHE, ModelFile, fetch_files, in_place
 
 VOICE_DIR = Path("cache") / "lungecuta" / "voice"
 MODEL_NAME = "Kokoro-82M v1.0"
@@ -59,19 +56,11 @@ MAX_PHONEMES = 510  # 512 positions (config max_position_embeddings) less the pa
 UNKNOWN = "❓"  # what misaki writes for a word it cannot read
 
 
-@dataclass(frozen=True)
-class ModelFile:
-    name: str
-    size: int
-    sha256: str  # as GitHub publishes it beside the release asset
-
-    @property
-    def url(self) -> str:
-        return f"{RELEASE}/{self.name}"
-
-
-GRAPH = ModelFile("kokoro-v1.0.onnx", 325505369, "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a")
-VOICES = ModelFile("voices-v1.0.bin", 28214398, "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d")
+# each hash as GitHub publishes it beside the release asset
+GRAPH = ModelFile("kokoro-v1.0.onnx", 325505369, "beb0d1848dee9a49da392cc3df26958d46cfa35d321edf434f52949153f0df3a",
+                  f"{RELEASE}/kokoro-v1.0.onnx")
+VOICES = ModelFile("voices-v1.0.bin", 28214398, "bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d",
+                   f"{RELEASE}/voices-v1.0.bin")
 FILES = (GRAPH, VOICES)
 
 
@@ -80,37 +69,12 @@ def directory() -> Path:
 
 
 def ready() -> bool:
-    """Both files in place, judged by size (`fetch` checked their hashes)."""
-    return all((directory() / f.name).is_file() and (directory() / f.name).stat().st_size == f.size for f in FILES)
+    return in_place(directory(), FILES)
 
 
-def fetch(*, opener=urllib.request.urlopen) -> bool:
-    """Download the files that are missing, each checked by size and SHA-256 before it is
-    moved into place, under a lock so that commands started together download once.
-    Progress goes to stderr. Returns whether it fetched anything."""
-    place = directory()
-    place.mkdir(parents=True, exist_ok=True)
-    fetched = False
-    with (place / ".lock").open("w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        for file in FILES:
-            target = place / file.name
-            if target.is_file() and target.stat().st_size == file.size:
-                continue
-            print(f"lungecuta: fetching {MODEL_NAME}'s {file.name} ({file.size / 1e6:.0f} MB) from {file.url}",
-                  file=sys.stderr)
-            part = place / f"{file.name}.part"
-            request = urllib.request.Request(file.url, headers={"User-Agent": "lungecuta"})
-            with opener(request, timeout=60) as response, part.open("wb") as out:
-                while chunk := response.read(_CHUNK):
-                    out.write(chunk)
-            pinned = part.stat().st_size == file.size and _sha256(part) == file.sha256
-            if not pinned:
-                part.unlink()
-            assert pinned, f"{file.url} is not the pinned file; the download was discarded"
-            os.replace(part, target)
-            fetched = True
-    return fetched
+def fetch(**kwargs) -> bool:
+    """Download the files that are missing. Returns whether it fetched anything."""
+    return fetch_files(directory(), FILES, MODEL_NAME, **kwargs)
 
 
 def _onnxruntime():

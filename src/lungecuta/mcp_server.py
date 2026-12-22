@@ -36,6 +36,8 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from PIL import Image
 
+from .cli.common import argv, parameter_name
+
 LONG_SIDE = 1568  # pixels: Anthropic's vision documentation scales a longer image down to this
 SKIPPED = {"serve", "mcp", "commands"}  # a server that never returns, this one, and what the tool list replaces
 READ_ONLY = {"still", "sheet", "scope", "framing", "status", "validate", "lint", "diff", "audio-check", "verify",
@@ -67,15 +69,6 @@ def _property(param: click.Parameter) -> dict[str, Any]:
     return schema
 
 
-def _key(param: click.Parameter) -> str:
-    """The name a tool gives a parameter: an option's long flag without its dashes (`media`
-    for `--media`, `project` for `--project`), an argument's own name."""
-    if isinstance(param, click.Option):
-        flag = max(param.opts, key=len)
-        return flag.lstrip("-").replace("-", "_")
-    return param.name
-
-
 def tools(group: click.Group) -> dict[str, tuple[list[str], click.Command]]:
     """Every leaf command of the group by tool name, with the words that call it."""
     out: dict[str, tuple[list[str], click.Command]] = {}
@@ -95,32 +88,10 @@ def schema(command: click.Command) -> dict[str, Any]:
     for param in command.params:
         if param.name == "help":
             continue
-        properties[_key(param)] = _property(param)
+        properties[parameter_name(param)] = _property(param)
         if param.required:
-            required.append(_key(param))
+            required.append(parameter_name(param))
     return {"type": "object", "properties": properties, "required": required, "additionalProperties": False}
-
-
-def argv(words: list[str], command: click.Command, arguments: dict[str, Any]) -> list[str]:
-    """The command line a tool call stands for."""
-    known = {_key(param): param for param in command.params if param.name != "help"}
-    unknown = set(arguments) - set(known)
-    assert not unknown, f"{' '.join(words)} has no parameter {', '.join(sorted(unknown))}"
-    out = list(words)
-    for name, param in known.items():
-        if name not in arguments or arguments[name] is None:
-            continue
-        value = arguments[name]
-        values = value if isinstance(value, list) else [value]
-        if isinstance(param, click.Argument):
-            out += [str(v) for v in values]
-        elif param.is_flag:
-            if value:
-                out.append(max(param.opts, key=len))
-        else:
-            for v in values:
-                out += [max(param.opts, key=len), json.dumps(v) if isinstance(v, (dict, list)) else str(v)]
-    return out
 
 
 def _image(path: Path) -> types.ImageContent:
@@ -149,7 +120,7 @@ _ONE_AT_A_TIME = threading.Lock()  # a command's output is caught from the proce
 def call(group: click.Group, words: list[str], command: click.Command, arguments: dict[str, Any],
          project: Path | None) -> types.CallToolResult:
     """Run one command as the CLI would, and what it printed as the tool's result."""
-    if project is not None and any(_key(param) == "project" for param in command.params):
+    if project is not None and any(parameter_name(param) == "project" for param in command.params):
         arguments = {"project": str(project)} | arguments
     args = argv(words, command, arguments)
     out = io.StringIO()

@@ -102,10 +102,14 @@ because AAC chunks would each carry encoder priming and leave gaps at the joins.
 The manifest's `picture` is a hash of what decides the pixels and none of the sound
 (`src/lungecuta/render.py`): the comp and its precomps without audio layers, a clip's own
 `sound` or markers, with the beat grid as resolved in place of where it comes from (a
-position written in beats moves with it); the footage and photos by their hashes; LUTs,
-looks and colour settings; each graphics layer's capture entry with every file its page
-loaded ([05-motion-graphics.md](05-motion-graphics.md#captures)); lungecuta's own Python
-files by hash, and the OpenColorIO, numpy and ffmpeg versions. It is absent when a
+position written in beats moves with it); the footage and photos by their hashes, with
+what each clip's record decides (its colour, its rates, how it is decoded, for a draft its
+proxy); LUTs, styles, looks and colour settings; each graphics layer's capture entry with every
+file its page loaded ([05-motion-graphics.md](05-motion-graphics.md#captures)); lungecuta's own
+Python files by hash, the OpenColorIO, numpy and ffmpeg versions, and macOS's where it made
+frames between frames or a matte. The manifest also has a hash of each clip with what its
+record decides (`footage`), each LUT, look, placed style and precomp, so `lungecuta status` says
+of a render that is not current what changed (`why_not`). `picture` is absent when a
 graphics layer's captures cannot be vouched for. A render to a file whose manifest has
 the same preset and `picture`, the file still the one it describes, copies that file's
 video stream and delivers only the sound, through the same master chain; `--picture-from
@@ -175,7 +179,9 @@ it renders with the originals on another disk.
   codec loss. PSNR alone would mix the two;
 - edit: cut times and frame counts against the project's own edit list, and, when the
   project rebuilds an existing deliverable, against that deliverable frame by frame at
-  every cut, so a render that is wrong but self-consistent cannot pass;
+  every cut, so a render that is wrong but self-consistent cannot pass. A frame beside a cut
+  has to be nearer its own reference than the one across the cut; where the two references are
+  the same picture there is nothing to tell apart, and the cut passes (*proposed*);
 - for presets with faces: `lungecuta face-audit`.
 
 ## Licences

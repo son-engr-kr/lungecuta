@@ -20,8 +20,8 @@ returns its report as the tool's error; the server keeps running.
 | `lungecuta status` | what is in the project for an agent arriving: media (footage with its colour space and whether it is usable, music with its tempo and licence), comps (size, rate, length, layers by type, markers, transitions), the editor changes `lungecuta changes` has not shown, and each render in the cache with whether its comp and media still match (`src/lungecuta/status.py`) |
 | `lungecuta commands` | every command as data: its summary, arguments and options (flags, types, defaults, choices, whether required), the `op` group's operations among them, so an agent reads the CLI without parsing help text |
 | `lungecuta mcp [--project DIR]` | every command above (but `serve`) as an MCP tool on stdio, named by its words (`still`, `op_place`; the server's name, `lungecuta`, is their namespace), defaulting to the project; the guide is the server's instructions; a project's `.mcp.json` starts it for Claude Code and its `.codex/config.toml` for Codex |
-| `lungecuta doctor` | whether this machine can run lungecuta: the platform, the pinned ffmpeg build (hashed), Playwright's headless Chromium, Gyroflow, Beat This!'s checkpoint, Kokoro's files, the lungecuta skill for Claude Code and Codex and the `lungecuta` command on the PATH, each with what was found and what to run when it fails; exit status 1 when one does (`src/lungecuta/runtime.py`) |
-| `lungecuta setup` | fetches what `doctor` finds missing: the pinned ffmpeg build ([08-deliver.md](08-deliver.md#licences)), the headless Chromium, Gyroflow, the checkpoint and Kokoro's files, each otherwise fetched on first use, and writes the skill ([getting started](#getting-started-before-a-project-exists)); installers' progress goes to stderr |
+| `lungecuta doctor` | whether this machine can run lungecuta: the platform, the pinned ffmpeg build (hashed), PyObjC for the macOS frameworks lungecuta calls (an update that was pulled and not installed again lacks them), Playwright's headless Chromium, Gyroflow, Beat This!'s checkpoint, Kokoro's files, TransNet V2's weights, the lungecuta skill for Claude Code and Codex and the `lungecuta` command on the PATH, each with what was found and what to run when it fails; exit status 1 when one does (`src/lungecuta/runtime.py`) |
+| `lungecuta setup` | fetches what `doctor` finds missing: the pinned ffmpeg build ([08-deliver.md](08-deliver.md#licences)), the headless Chromium, Gyroflow, the checkpoint, Kokoro's files and TransNet V2's weights, each otherwise fetched on first use, and writes the skill ([getting started](#getting-started-before-a-project-exists)); installers' progress goes to stderr |
 | `lungecuta guide [--write]` | the guide a coding agent reads in a project (below); `--write` puts it into the project's `AGENTS.md` between its markers and makes `CLAUDE.md` import it |
 | `lungecuta import FILES...` | media records, one file each under `media/`: probe, rates and timecode, colour decision with evidence, decoder check, proxy, PCM WAV and beat map for music, or with `--sound` a PCM WAV and no beat map (effects, voices). Each file must lie under a root named with `--root NAME` |
 | `lungecuta voice --lines JSON --voice V` | voice-over lines said by Kokoro-82M v1.0 on this machine, each imported as a sound (its key) with a `speech` record: the phonemes and where each token is spoken; a word misaki cannot read is refused (its pronunciation goes in misaki's markup), English voices only, at most 510 phonemes a line; `--speed`, `--seed`, `--threads`; `--again KEY,...` makes lost files again, identical ([07-audio.md](07-audio.md#voice-over)) |
@@ -43,11 +43,20 @@ returns its report as the tool's error; the server keeps running.
 | `lungecuta patches FILE --card card.json --at N` | the mean R'G'B' of each patch's middle in a frame of FILE (an export from Resolve), against the card's codes |
 | `lungecuta lint COMP` | taste and rights rules (below) as warnings. Written so far: graphics on screen at least `lint.graphics_min_seconds`, no source frame shown by two layers, a licence record on every music file and sound but voice-over lines (`lungecuta licence KEY --name --source --checked`), the same sound not twice in a row; the report lists the rules not checked yet |
 | `lungecuta scope COMP --at P` / `lungecuta scope --media KEY --at f:N` | waveform, RGB parade and vectorscope images, plus the numbers defined below: one PNG with the luma waveform and the vectorscope above and the parade below, from the frame `lungecuta still` gives at the same size |
-| `lungecuta audio-check COMP [--from P --to P]` | integrated and per-section loudness, true peak, spectrogram image, cue alignment. Written so far: every cut's offset in ms to the nearest beat (and whether it is a downbeat) and to the nearest onset of the mix (SuperFlux), the onsets in the span, the mix's RMS per half beat with its slope in dB per beat ([07-audio.md](07-audio.md#analysis-and-checks)) |
+| `lungecuta audio-check COMP [--from P --to P]` | integrated and per-section loudness, true peak, spectrogram image, cue alignment. Written so far: the offset of every cut a viewer sees in ms to the nearest beat (and whether it is a downbeat) and to the nearest onset of the mix (SuperFlux), the onsets in the span, the mix's RMS per half beat with its slope in dB per beat ([07-audio.md](07-audio.md#analysis-and-checks)) |
 | `lungecuta render COMP --preset P` | the deliverable, with `FILE.manifest.json` (comp and media hashes, colour settings, versions); in its first form Phase 0's part of the comp format: one picture track of cuts at constant speed, music mixed at unity gain, presets `master-prores-hq` and `web-h264` |
 | `lungecuta verify FILE --comp COMP --preset P` | post-render checks: codec, profile, pixel format, size, rate, frame count, tags, audio; the frames either side of every cut against the engine's reference render (bias per channel within 1 code, *proposed*, PSNR, and each frame closer to its own reference than to the one across the cut); loudness within 0.2 LU of the preset's target and true peak at or under its ceiling ([08-deliver.md](08-deliver.md#verification)) |
-| `lungecuta flash FILE` | WCAG 2.2's general flash threshold on every frame of a render, in the display's luminance (Lint, below); exits 1 when it fails. Red flashes are not checked |
-| `lungecuta op OP COMP ...` | an edit operation (move, trim, slip, slide, roll, ripple delete, split, snap to beats, place, style, keys, remap, grade, looks, masks, transitions, sounds on events, a clip's own sound, the music ducked under it, speed over a range, captions, of lines or of what voice-over layers say) applied by the same engine function the UI calls, values kept in their units, the comp written hash-checked, changes printed in editing terms ([06-editing.md](06-editing.md#edit-operations)) |
+| `lungecuta flash FILE` | WCAG 2.2's general flash threshold on every frame of a render, in the display's luminance (Lint, below); a failing stretch of a render is named by its comp's frames, beat and layers (`in_comp`) while the comp is the one it was made from; exits 1 when it fails. Red flashes are not checked |
+| `lungecuta techniques [WORDS...]`, `lungecuta technique NAME` | the editing techniques there are, by what the viewer sees and by the words people ask for them with, and one whole: when it works and when not, its parameters with where each default is from, its steps, checks and failures ([11-craft.md](11-craft.md#techniques)) |
+| `lungecuta op technique COMP NAME [--at P] [--layer ID] [--params JSON]` | a technique put on as one edit; `--show` works it out and writes nothing |
+| `lungecuta op batch COMP --ops JSON` | several operations as one edit, all of them or none |
+| `lungecuta craft [TOPIC]`, `lungecuta taste [--add TEXT --about TOPIC --everywhere]` | notes on deciding, and what this person likes, in their words ([11-craft.md](11-craft.md#craft-and-taste)) |
+| `lungecuta subject COMP --at P ...` / `--media KEY` | what is in a frame and where: faces, people, things, where the eye goes, drawn on the frame ([11-craft.md](11-craft.md#seeing)) |
+| `lungecuta moments KEY` | the frames of a clip where something happens: action and where it settles, calm, camera moves, sudden changes, faces, loud hits ([11-craft.md](11-craft.md#moments)) |
+| `lungecuta study VIDEO [--name NAME] [--everywhere]` | a finished video taken apart: its shots, pace, music, light, colour, movement and shape, kept as `references/NAME.json` ([11-craft.md](11-craft.md#studying-a-reference)) |
+| `lungecuta review COMP [--like NAME]` | the edit gone through cut by cut before the person sees it: what a viewer would stumble over, every cut measured, and its numbers beside a study's ([11-craft.md](11-craft.md#reviewing-an-edit)) |
+| `lungecuta new-comp NAME --size WxH --rate R --end P [--music KEY [--music-from T]]` | a new comp, empty or with a song as the layer its beat grid comes from, from the song's beginning or from a time in it, one of its beats or one of its bars (`bar:53`, as `lungecuta levels` numbers them), which is then the comp's `b:0` or `bar:0` |
+| `lungecuta op OP COMP ...` | an edit operation (move, trim, slip, slide, roll, ripple delete, split, snap to beats, place, a moment put on a beat, a part set apart, copies, the stack, style, keys, remap, grade, looks, picture effects, masks, transitions, sounds on events, a clip's own sound, the music ducked under it, speed over a range, captions, of lines or of what voice-over layers say) applied by the same engine function the UI calls, values kept in their units, the comp written hash-checked, changes printed in editing terms ([06-editing.md](06-editing.md#edit-operations)) |
 | `lungecuta clips [KEY...]` | the imported footage at a glance, to choose material from: a tile a clip in the order recorded, its middle frame through its input transform and the output view (as `lungecuta still --media`), fitted into 320x180 and never enlarged, labelled with its key, length, time recorded and whether it has sound; a clip whose colour space is undecided is a black tile that says so (`src/lungecuta/clips.py`) |
 | `lungecuta proxy KEY... \| --comp COMP` | the proxy, with its parity test, of each clip named or shown by the comp that has none: imported with `--no-proxy` (for a large shoot, where a proxy is most of an import's time and disk) or its file lost with the cache; renders and stills read the originals, the editor the proxies (`src/lungecuta/media.py`, `build_proxies`) |
 | `lungecuta levels KEY [--every]` | a file's sound over time, measured for an agent that cannot hear it: music bar by bar from its beat map (or every N beats), a clip's own sound or a sound every so many seconds; each row's RMS and peak in dBFS, BS.1770 loudness (rows of 400 ms or more) and SuperFlux onsets, with a chart of the RMS scaled to the rows' range (`src/lungecuta/levels.py`) |
@@ -65,10 +74,11 @@ returns its report as the tool's error; the server keeps running.
   name built from the media key or comp, the time and the size (`C0001_f352_960x540.png`);
   the path is printed. Numbers are
   printed to stdout as one JSON object, so an agent can parse them.
-- **Failures:** a command that fails prints `{"ok": false, "error": {"type", "message",
-  "traceback"}}` as its JSON object, then fails as Python would, the traceback on stderr
-  and exit status 1 (`src/lungecuta/cli/common.py`); as an MCP tool, that object is the
-  tool's error. A graphics page that threw or never became ready puts its error and its
+- **Failures:** a command that fails prints `{"ok": false, "error": {"type", "message"}}` as
+  its JSON object, then fails as Python would, the traceback on stderr and exit status 1
+  (`src/lungecuta/cli/common.py`); as an MCP tool, that object is the tool's error and the
+  traceback follows it. The traceback is given once, and not in the object: an agent that
+  reads both streams pays for each copy, and the message was lost between them. A graphics page that threw or never became ready puts its error and its
   console in the message. A check that ran and found faults (`verify`, `flash`, `detect`,
   `doctor`) prints its own report with `ok: false` instead, as before.
 - **Writing:** a command that changes project files (`lungecuta import`, `lungecuta op`, `lungecuta relink`)
@@ -95,7 +105,8 @@ Codex (the places each agent's documentation names; both pick up a new skill wit
 restart, Claude Code only if `~/.claude/skills/` existed when the session started, so the
 README tells the agent to read the file directly). The skill takes the agent from an
 installed lungecuta to a first project: check the machine, ask the person in one message
-for a name, the footage folder, the song and the shape of the video, then `init`, `root`,
+for a name, the footage folder, the song, the shape of the video, what it should feel like and
+a video they like, then `init`, `root`,
 `import`, `status` and `new-comp`, and tell the person how to open the agent in the
 project folder, where the project's guide takes over. It is written in the agent
 skills format (agentskills.io/specification: a `name` matching its directory and a
@@ -115,7 +126,7 @@ project's own config only once the person has trusted the project; both checked 
 Claude Code and Codex 0.142.5 on 2026-10-13: the server starts in the project directory
 and finds the project there), so the agent arrives knowing the project's files, the
 time literals, the steps of every edit (`lungecuta changes` first, `lungecuta op` where it can, look
-with `lungecuta still`, `lungecuta sheet` and `lungecuta scope`, check with `lungecuta audio-check` and `lungecuta lint`,
+with `lungecuta still`, `lungecuta sheet` and `lungecuta scope`, check with `lungecuta audio-check`, `lungecuta review` and `lungecuta lint`,
 deliver with `lungecuta render`, `lungecuta verify` and `lungecuta flash`) and what it cannot judge. The
 guide sits between two markers in `AGENTS.md`; `lungecuta guide --write` replaces it with the
 installed version's and keeps whatever the person wrote outside them, and a test fails
@@ -168,19 +179,22 @@ definitions, https://www.w3.org/TR/WCAG22/, read 2026-10-13) to the luminance th
 A flash is two opposing changes of 0.1 in relative luminance, the darker under 0.8; the
 file fails where more than three fall within a second over more than a quarter of a
 10 degree field. Taking the frame as the screen, filling its height, makes that field
-WCAG's 341 x 256 of 1024 x 768 at a third of the frame's height, and luminance is averaged
+WCAG's 341 x 256 of 1024 x 768 at a third of the frame's height (on a picture narrower than the
+field it reaches past both sides, since the limit is an area of the field), and luminance is averaged
 over cells of a tenth of a degree, the size of the fine patterns WCAG excepts (*proposed*:
 the definition gives no number for a video frame; `src/lungecuta/flash.py`). Red flashes
 are not checked: WCAG 2.2 takes their working definition from ISO 9241-391, which leaves
 which R, G and B it means to a standard not read. ITU-R BT.1702, the broadcast rule, could
 not be read (its site and Ofcom's refuse automated downloads), so WCAG is the standard
-until the user chooses otherwise.
+until the user chooses otherwise. `lungecuta review` puts the frames it draws through the same
+rule, at the preview's size and at most 30 a second, so that flashing footage is found before
+anything is rendered; the words are not in those frames, so a render still has to pass.
 
 | rule | check |
 | --- | --- |
 | text cards are readable | a text layer is on screen at least 0.6 s |
 | flashes are not strobing | no more than three general flashes a second over a quarter of a 10 degree field (`lungecuta flash` on the render) |
-| montage shots do not repeat | no source range is used twice in a comp |
+| montage shots do not repeat | no source range is used twice in a comp; layers of one clip on screen together (a cut-out over its own shot, an echo) make one picture and repeat nothing then, a layer that is covered or never seen shows nothing, and a frame held on across a cut (a freeze, a slow shot split in two) is one picture (*proposed*) |
 | SFX vary | the same sound is not on two consecutive sound layers (`lint.sfx_vary`) |
 | no dead gap before the hit | no silence or black between the crescendo and the hit marker |
 | nothing black by accident | no comp frame with nothing on screen (`lint.no_black`): a gap between cuts, or the frame before a first cut on a beat that falls a few milliseconds after the comp's start |
@@ -197,9 +211,10 @@ The order past projects arrived at, made into commands:
 2. `lungecuta sheet` at one frame per beat over the changed range, and `lungecuta still` on the frames
    that matter (hits, titles, faces).
 3. `lungecuta audio-check` whenever sound changed.
-4. `lungecuta render`, then `lungecuta verify`.
-5. Commit. A version the person has seen is never overwritten; each feedback round is a
-   new commit.
+4. `lungecuta review`, and a reason or a fix for each of its signals.
+5. `lungecuta render`, then `lungecuta verify`.
+6. Commit. A version the person has seen is never overwritten; each feedback round is a
+   new commit, and what they said of it goes into `lungecuta taste --add`.
 
 ## What the agent cannot judge
 
@@ -209,6 +224,8 @@ needs 0.6 s to be read, that the mix peaks at -0.3 dBTP. It cannot say whether a
 feels right or a drop hits hard. Those calls are the person's, and the UI is built so
 that making them is fast; the agent's job is to make everything around them
 automatic and to carry an adjustment the person made in one place to the others.
+What it can do is arrive with something to draw on, and leave out what would certainly be
+stumbled over: that is [11-craft.md](11-craft.md).
 
 ## Sandboxing
 

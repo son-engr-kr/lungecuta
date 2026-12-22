@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 
 from .files import write_atomic
+from .geometry import fitted_size
 from .images import draw_text, png8, quantize
 from .media import Project, load_record
 from .parallel import in_order
@@ -32,13 +33,6 @@ def footage(project: Project) -> list[MediaRecord]:
     records = [load_record(project, path.stem) for path in sorted((project.directory / "media").glob("*.json"))]
     return sorted((r for r in records if r.probe.video is not None),
                   key=lambda r: (r.probe.creation_time or "", r.key))
-
-
-def fitted_size(shown: tuple[int, int], box: tuple[int, int]) -> tuple[int, int]:
-    """The largest size of `shown`'s shape inside `box`, rounded to whole pixels (a
-    thumbnail), and never larger than the frame itself."""
-    scale = min(1.0, box[0] / shown[0], box[1] / shown[1])
-    return max(1, round(shown[0] * scale)), max(1, round(shown[1] * scale))
 
 
 def tile(project: Project, record: MediaRecord, box: tuple[int, int]) -> np.ndarray:

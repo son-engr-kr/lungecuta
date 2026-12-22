@@ -20,9 +20,10 @@ from typing import Any
 
 import numpy as np
 
-from . import fx, grade, overlays
-from .comp import Resolved, load_comp, resolve
+from . import fx, grade, mattes, overlays
+from .comp import Cut, Resolved, load_comp, resolve
 from .compose import captured, compose, overlay_pages, photo_keys, raw_layers
+from .decode import Layout
 from .encode import PRESETS, TAGS, Preset, frame_bytes
 from .geometry import area_resize
 from .files import content_hash, content_hash_text, json_text, write_atomic
@@ -30,6 +31,7 @@ from .media import Project, load_record
 from .mixdown import delivered_audio
 from .parallel import in_order
 from .preview import Preview, preview_divisor
+from .schema.media import MediaRecord
 from .ticks import TICKS_PER_SECOND, format_rate, ticks_per_frame
 from .tools import run, tool
 
@@ -52,6 +54,23 @@ def parse_size(text: str) -> int:
     found = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([KMG]i?B|B)?", text.strip())
     assert found, f"{text!r} is not a size (such as 10MiB, 9.5MB, 500KiB or a number of bytes)"
     return int(float(found[1]) * SIZE_UNITS[found[2] or ""])
+
+
+# Source frames read ahead for the workers, at most: a memory budget, not a measured figure.
+# It holds back only footage blurred over many of its frames (a hyperlapse), whose comp
+# frames each need far more than one.
+READ_AHEAD_BYTES = 4 << 30
+
+
+def read_ahead(resolved: Resolved, workers: int) -> int:
+    """How many comp frames a render reads ahead: twice its workers, fewer when their source
+    frames would not fit READ_AHEAD_BYTES."""
+    def raw(cut: Cut, index: int) -> int:
+        video = cut.record.probe.video
+        return len(cut.samples(index)) * Layout.of(video.pix_fmt).frame_bytes(tuple(video.size))
+
+    heaviest = max((sum(raw(cut, index) for cut in resolved.stack(index)) for index in range(resolved.end)), default=0)
+    return 2 * workers if heaviest == 0 else max(1, min(2 * workers, READ_AHEAD_BYTES // heaviest))
 
 
 def output_size(size: tuple[int, int], height: int | None) -> tuple[int, int]:
@@ -82,8 +101,8 @@ def draft_of(project: Project, resolved: Resolved, preset: Preset) -> dict[str, 
 def read(project: Project, name: str) -> tuple[Resolved, dict[str, Any]]:
     """The comp resolved, and the hashes of the files that decided it, each taken before
     the file was read: a write after a hash can only make the render look stale, never
-    current. A write to a precomp, a look or a LUT while the comp is read sends it round
-    again."""
+    current. A write to a precomp, a style, a look or a LUT while the comp is read sends it
+    round again."""
     comp_path = project.directory / "comps" / f"{name}.json"
     files: dict[str, Any] = {}
     while True:
@@ -93,14 +112,17 @@ def read(project: Project, name: str) -> tuple[Resolved, dict[str, Any]]:
         files = {f"comps/{c}.json": None for c in resolved.precomps()}
         files |= {op.path: None for c in resolved.every_cut() for op in grade.operations(project, c.layer.grade)
                   if op.op == "lut"}
-        files |= {f"styles/{look}.json": None for c in resolved.every_cut() for look in grade.looks(project, c.layer.grade)}
+        looks = {f"styles/{look}.json" for c in resolved.every_cut() for look in grade.looks(project, c.layer.grade)}
+        placed = {f"styles/{style}.json" for style in resolved.placed_styles()}
+        files |= dict.fromkeys(looks | placed)
         if set(before) == set(files) and content_hash(comp_path) == comp_hash and all(
                 content_hash(project.directory / path) == digest for path, digest in before.items()):
             break
     hashes = {"comp": comp_hash,
               "precomps": sorted((Path(p).stem, d) for p, d in before.items() if p.startswith("comps/")),
               "luts": sorted((p, d) for p, d in before.items() if not p.startswith(("comps/", "styles/"))),
-              "looks": sorted((Path(p).stem, d) for p, d in before.items() if p.startswith("styles/"))}
+              "looks": sorted((Path(p).stem, before[p]) for p in looks),
+              "styles": sorted((Path(p).stem, before[p]) for p in placed)}
     return resolved, hashes
 
 
@@ -125,11 +147,32 @@ def _picture_comp(resolved: Resolved) -> dict[str, Any]:
             "precomps": [_picture_comp(nest.resolved) for nest in resolved.nests]}
 
 
+def _macos(project: Project, resolved: Resolved) -> dict[str, str]:
+    """macOS's version when the comp shows what macOS made, a frame between frames or a
+    matte, since an update may make them another way; nothing otherwise."""
+    masked = [*resolved.every_cut(), *resolved.every_nest()]
+    made = any(cut.retime == "flow" for cut in resolved.every_cut()) \
+        or any(mattes.shapes(project, one.layer) for one in masked)
+    return {"macos": platform.mac_ver()[0]} if made else {}
+
+
+def of_a_clip(record: MediaRecord, draft: bool) -> str:
+    """What a clip gives a picture, as one hash: the file and what its record decides, its colour, its
+    rates, its rotation, how it is decoded and, for a draft, its proxy."""
+    parts = {"hash", "probe", "time", "color", "decode"} | ({"proxy"} if draft else set())
+    return content_hash_text(record.model_dump_json(include=parts))
+
+
+def _footage(resolved: Resolved, draft: dict | None) -> dict[str, str]:
+    return {cut.record.key: of_a_clip(cut.record, draft is not None) for cut in resolved.every_cut()}
+
+
 def picture(project: Project, resolved: Resolved, hashes: dict[str, Any], draft: dict | None = None,
             output: dict | None = None) -> str | None:
     """What decides a render's pixels and none of its sound, as one hash: the comp and its
-    precomps as `_picture_comp` keeps them, the footage and photos, LUTs, looks, colour
-    settings, the code and versions that make frames, and each graphics layer's capture
+    precomps as `_picture_comp` keeps them, the footage with what its records decide (its colour,
+    its rates, how it is decoded, for a draft its proxies) and photos, LUTs, styles, looks,
+    colour settings, the code and versions that make frames, and each graphics layer's capture
     entry with every file its page loaded (overlays.py). None when a graphics layer's
     captures cannot be vouched for (not made yet, or a file its page loaded changed), since
     then nothing says what the page draws. A draft's (`draft_of`) holds what it makes too,
@@ -139,9 +182,8 @@ def picture(project: Project, resolved: Resolved, hashes: dict[str, Any], draft:
         return None
     decided = {
         "comp": _picture_comp(resolved),
-        "media": sorted({(c.record.key, c.record.hash) for c in resolved.every_cut()}
-                        | {(key, load_record(project, key).hash) for key in photo_keys(resolved)}),
-        "luts": hashes["luts"], "looks": hashes["looks"],
+        "media": _footage(resolved, draft) | {key: load_record(project, key).hash for key in photo_keys(resolved)},
+        "luts": hashes["luts"], "looks": hashes["looks"], "styles": hashes["styles"],
         "color": project.file.color.model_dump(mode="json"),
         "graphics": sorted((path, entry.directory.name, sorted(entry.served.items()))
                            for path, entry in entries.items()),
@@ -149,7 +191,8 @@ def picture(project: Project, resolved: Resolved, hashes: dict[str, Any], draft:
         "draft": draft,
         "output": None if output is None else {"size": output["size"], "max_bytes": output["max_bytes"]},
         "versions": {"opencolorio": version("opencolorio"), "numpy": np.__version__,
-                     "ffmpeg": run(["ffmpeg", "-hide_banner", "-version"]).stdout.decode().splitlines()[0]},
+                     "ffmpeg": run(["ffmpeg", "-hide_banner", "-version"]).stdout.decode().splitlines()[0],
+                     **_macos(project, resolved)},
     }
     return content_hash_text(json.dumps(decided, sort_keys=True, default=list))
 
@@ -171,11 +214,14 @@ def manifest(project: Project, resolved: Resolved, hashes: dict[str, Any], prese
         "media": sorted({(c.record.key, c.record.hash) for c in resolved.every_cut()}
                         | {(s.record.key, s.record.wav.hash) for s in resolved.every_sound() if not s.footage}
                         | {(key, load_record(project, key).hash) for key in photo_keys(resolved)}),
+        "footage": _footage(resolved, draft),
         "luts": hashes["luts"],
         "looks": hashes["looks"],
+        "styles": hashes["styles"],
         "color": settings.model_dump(),
         "versions": {"lungecuta": version("lungecuta"), "opencolorio": version("opencolorio"),
-                     "numpy": np.__version__, "ffmpeg": ffmpeg, "python": platform.python_version()},
+                     "numpy": np.__version__, "ffmpeg": ffmpeg, "python": platform.python_version(),
+                     **_macos(project, resolved)},
         "clipped_pixels": round(clipped, 6),
         "audio": audio,
         "picture": picture(project, resolved, hashes, draft, output),
@@ -383,7 +429,7 @@ def render(project: Project, name: str, preset_name: str, out: Path | None = Non
         with overlay_pages(project, resolved, indices) as pages:
             jobs = ((index, raws, captured(resolved, index, pages))
                     for index, raws in enumerate(raw_layers(project, resolved)))
-            for index, made in enumerate(in_order(job, jobs, workers=workers, ahead=2 * workers)):
+            for index, made in enumerate(in_order(job, jobs, workers=workers, ahead=read_ahead(resolved, workers))):
                 data, outside = written(index, made)
                 encoder.stdin.write(data)
                 clipped, count = clipped + outside, count + 1

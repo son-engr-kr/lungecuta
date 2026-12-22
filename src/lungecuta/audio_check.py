@@ -2,7 +2,8 @@
 hear measures before it calls an audio change done.
 
 Written so far, over a span of the comp:
-- every cut (a footage layer's first frame) with its signed offset in milliseconds to the
+- every cut a viewer sees (`pictures.py`: where the picture becomes another shot, not where a
+  copy that only sounds or a cut-out begins) with its signed offset in milliseconds to the
   nearest beat of the comp's grid, and whether that beat is a downbeat;
 - its signed offset in milliseconds to the nearest onset of the mix (before the master
   chain), found by SuperFlux (`onsets.py`); onsets come one or two frames (5 to 10 ms)
@@ -18,6 +19,7 @@ from typing import Any
 
 import numpy as np
 
+from . import pictures
 from .comp import MIX_RATE, Resolved, load_comp, resolve
 from .literals import Field, parse_literal, resolve_position
 from .media import Project
@@ -43,14 +45,15 @@ def cuts(resolved: Resolved, first: int, last: int, onset_times: list[float] | N
     tick = ticks_per_frame(resolved.rate)
     grid = resolved.grid
     downbeats = set() if grid is None else {grid.times[k] for k in grid.downbeats}
+    dissolves = {cut.layer.id: cut.first for cut in resolved.cuts if cut.cut_at is not None}
     out = []
-    for cut in resolved.cuts:
-        at = cut.cut_frame * tick  # under a dissolve, its middle, where the edit is
-        if not first <= at < last or cut.cut_frame == 0:
+    for shot in pictures.cuts(resolved):
+        at = shot.first * tick  # under a dissolve, its middle, where the edit is
+        if not first <= at < last:
             continue
-        row: dict[str, Any] = {"layer": cut.layer.id, "frame": cut.cut_frame, "seconds": round(at / TICKS_PER_SECOND, 6)}
-        if cut.cut_at is not None:
-            row["dissolve_from_frame"] = cut.first
+        row: dict[str, Any] = {"layer": "+".join(shot.layers), "frame": shot.first, "seconds": round(at / TICKS_PER_SECOND, 6)}
+        if (begins := next((dissolves[name] for name in shot.layers if name in dissolves), shot.first)) < shot.first:
+            row["dissolve_from_frame"] = begins
         if grid is not None:
             nearest = min(range(len(grid.times)), key=lambda k: abs(grid.times[k] - at))
             row |= {"nearest_beat": nearest, "offset_ms": round((at - grid.times[nearest]) / TICKS_PER_SECOND * 1000, 2),

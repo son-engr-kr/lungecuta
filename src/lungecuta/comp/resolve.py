@@ -43,7 +43,8 @@ from ..ticks import (
 )
 from .grid import _audio_record, _music_source, _placed, beat_grid
 from .loading import MIX_RATE, load_comp, load_style
-from .parts import Cut, MarkerAt, Nest, Overlay, Resolved, Sound, _track, capture_resolution, placement, speed_of
+from .parts import (PLACED_TRACKS, Cut, MarkerAt, Nest, Overlay, Placement, Resolved, Sound, _track, capture_resolution,
+                    placement, speed_of)
 
 
 SEARCH_SECONDS = 0.6  # a sound's rise is looked for in its first 0.6 s (a past project's audio builder)
@@ -77,18 +78,20 @@ def speech_ticks(sample: int, rate: int) -> int:
     return ticks
 
 
-STYLE_NEUTRAL = {"speed": 1.0, "scale": 1.0, "opacity": 1.0, "rotation": 0.0, "shutter_deg": 0.0}
+STYLE_NEUTRAL = {"speed": 1.0, "position": (0.0, 0.0), "scale": 1.0, "opacity": 1.0, "rotation": 0.0, "exposure": 0.0,
+                 "shutter_deg": 0.0}
 
 
-def _style_tracks(project: Project, layer: FootageLayer, start: int, rate: Fraction,
-                  grid: BeatGrid | None) -> dict[str, Track]:
+def _style_tracks(project: Project, layer: FootageLayer | GraphicsLayer | PrecompLayer, instance: StyleTime, start: int,
+                  rate: Fraction, grid: BeatGrid | None) -> dict[str, Track]:
     """A style instance's tracks in comp ticks by name, its keys placed from the anchor and
     each value moved from the track's neutral (1 for speed, scale and opacity, 0 for
-    rotation and the shutter) towards the style's by the intensity."""
-    instance = layer.time
+    position, rotation, exposure and the shutter) towards the style's by the intensity. A
+    style anchored as a cut is has its anchor on the frame a cut there lands on."""
     style = load_style(project, instance.style)
     assert style.tracks is not None, f"layer {layer.id}: style {style.id} is a look, with no tracks to place in time"
-    assert grid is not None, f"layer {layer.id}: style {style.id} is anchored on a beat, and the comp has no grid"
+    assert grid is not None or style.anchor == "cut", (
+        f"layer {layer.id}: style {style.id} is anchored on a beat, and the comp has no grid")
     for name, value in instance.overrides.items():
         assert name in style.params, f"layer {layer.id}: style {style.id} has no parameter {name!r}"
         param = style.params[name]
@@ -99,18 +102,22 @@ def _style_tracks(project: Project, layer: FootageLayer, start: int, rate: Fract
                                        if "intensity" in style.params else 1.0)
     anchor = start + resolve_span(parse_literal(instance.at, Field.LAYER), anchor=start, rate=rate, grid=grid)
     # a beat span from the start, or seconds to a beat from a start before the grid (to 10 us)
-    assert grid.times[0] - TICKS_PER_SECOND // 10**5 <= anchor <= grid.times[-1], (
-        f"layer {layer.id}: style {style.id}'s anchor {instance.at} is not on the beat grid"
-    )
+    if style.anchor == "cut":
+        anchor = first_frame_at_or_after(anchor, rate) * ticks_per_frame(rate)
+    else:
+        assert grid.times[0] - TICKS_PER_SECOND // 10**5 <= anchor <= grid.times[-1], (
+            f"layer {layer.id}: style {style.id}'s anchor {instance.at} is not on the beat grid"
+        )
 
     def track(keys, name: str) -> Track | None:
         if keys is None:
             return None
         times = [anchor + resolve_span(parse_literal(key.at, Field.STYLE), anchor=anchor, rate=rate, grid=grid)
                  for key in keys]
-        neutral = STYLE_NEUTRAL[name]
-        values = [(neutral + intensity * (key.v - neutral),) for key in keys]
-        for (value,) in values:
+        parts = lambda v: v if isinstance(v, tuple) else (v,)
+        neutral = parts(STYLE_NEUTRAL[name])
+        values = [tuple(n + intensity * (v - n) for n, v in zip(neutral, parts(key.v))) for key in keys]
+        for value, *_ in values:
             fine = {"speed": value >= 0, "scale": value > 0, "opacity": 0 <= value <= 1,
                     "shutter_deg": 0 <= value <= 720}.get(name, True)
             assert fine, f"layer {layer.id}: style {style.id} at intensity {intensity} gives a {name} of {value}"
@@ -118,6 +125,34 @@ def _style_tracks(project: Project, layer: FootageLayer, start: int, rate: Fract
 
     tracks = {name: track(getattr(style.tracks, name), name) for name in STYLE_NEUTRAL}
     return {name: value for name, value in tracks.items() if value is not None}
+
+
+def _styles(project: Project, layer: FootageLayer | GraphicsLayer | PrecompLayer, start: int, rate: Fraction,
+            grid: BeatGrid | None) -> tuple[dict[str, Track], ...]:
+    """The tracks of each style in a layer's `styles`, in order: none may change its speed,
+    which has one source of time, the layer's `time`."""
+    out = []
+    for instance in layer.styles:
+        tracks = _style_tracks(project, layer, instance, start, rate, grid)
+        assert "speed" not in tracks, (
+            f"layer {layer.id}: style {instance.style} changes the speed, so it is the layer's `time`, not one of its "
+            "`styles` (lungecuta op style places it there)")
+        assert "exposure" not in tracks or layer.type != "graphics", (
+            f"layer {layer.id}: style {instance.style} changes the exposure, and a page has display codes, not light")
+        out.append(tracks)
+    return tuple(out)
+
+
+def _placed_by(transform: Transform | None, styles: tuple[dict[str, Track], ...], start: int, rate: Fraction,
+               grid: BeatGrid | None) -> tuple[Placement | None, tuple[Track, ...]]:
+    """A layer's placement, None when neither a transform nor a style gives it one, and its
+    styles' shutters."""
+    acting = tuple({name: tracks[name] for name in PLACED_TRACKS if name in tracks} for tracks in styles)
+    acting = tuple(tracks for tracks in acting if tracks)
+    placed = None
+    if transform is not None or acting:
+        placed = replace(placement(transform or Transform(), start, rate, grid), styles=acting)
+    return placed, tuple(tracks["shutter_deg"] for tracks in styles if "shutter_deg" in tracks)
 
 
 def _footage(project: Project, layer: FootageLayer, rate: Fraction, grid: BeatGrid | None) -> Cut:
@@ -145,17 +180,14 @@ def _footage(project: Project, layer: FootageLayer, rate: Fraction, grid: BeatGr
         source = resolve_source(parse_literal(layer.source_start, Field.SOURCE_START), media_rate=media_rate)
     styled: dict[str, Track] = {}
     if isinstance(layer.time, StyleTime):
-        styled = _style_tracks(project, layer, start, rate, grid)
-    placed = None
-    if layer.transform is not None or {"scale", "rotation", "opacity"} & set(styled):
-        placed = replace(placement(layer.transform or Transform(), start, rate, grid), scale_by=styled.get("scale"),
-                         rotation_by=styled.get("rotation"), opacity_by=styled.get("opacity"))
+        styled = _style_tracks(project, layer, layer.time, start, rate, grid)
+    placed, shutters = _placed_by(layer.transform, (styled, *_styles(project, layer, start, rate, grid)), start, rate, grid)
     shutter = None
     if layer.motion_blur is not None:
         shutter = _track(layer.motion_blur.shutter_deg, start, rate, grid, 1)
     cut = Cut(layer=layer, record=record, start=start, first=first, end=end, source_start=source,
               speed=speed_of(layer), comp_rate=rate, placement=placed, remap=remap, speed_track=styled.get("speed"),
-              shutter=shutter, style_shutter=styled.get("shutter_deg"))
+              shutter=shutter, style_shutters=shutters)
     return _checked(cut)
 
 
@@ -352,8 +384,10 @@ def _nest(project: Project, layer: PrecompLayer, rate: Fraction, grid: BeatGrid 
     first, last = first_frame_at_or_after(visible_in, rate), first_frame_at_or_after(visible_out, rate)
     assert first < last, f"layer {layer.id} is visible for no frame"
     assert first >= 0 and last <= end, f"layer {layer.id} runs outside the comp"
+    placed, shutters = _placed_by(layer.transform, _styles(project, layer, start, rate, grid), start, rate, grid)
     nest = Nest(layer=layer, resolved=inner, start=start, first=first, end=last, comp_rate=rate,
-                visible=(visible_in, visible_out), placement=None if layer.transform is None else placement(layer.transform, start, rate, grid))
+                visible=(visible_in, visible_out), placement=placed, style_shutters=shutters,
+                shutter=None if layer.motion_blur is None else _track(layer.motion_blur.shutter_deg, start, rate, grid, 1))
     nest.frame(first), nest.frame(last - 1)  # both ends inside the precomp
     return nest
 
@@ -380,8 +414,9 @@ def resolve(project: Project, comp: CompFile, inside: tuple[str, ...] = ()) -> R
     sounds += [_footage_sound(cut, rate, grid) for cut in cuts if cut.layer.sound is not None]
     nests = [_nest(project, layer, rate, grid, inside, end) for layer in comp.layers if isinstance(layer, PrecompLayer)]
     overlays = []
-    last_footage = max((k for k, layer in enumerate(comp.layers) if isinstance(layer, FootageLayer | PrecompLayer)),
-                       default=-1)
+    # an added page is light in the working space, as footage is, so it ends the top run too
+    last_footage = max((k for k, layer in enumerate(comp.layers) if isinstance(layer, FootageLayer | PrecompLayer)
+                        or isinstance(layer, GraphicsLayer) and layer.blend is not None), default=-1)
     for k, layer in enumerate(comp.layers):
         if isinstance(layer, GraphicsLayer):
             assert (project.directory / layer.page).is_file(), f"layer {layer.id}: {layer.page} is missing"
@@ -389,11 +424,13 @@ def resolve(project: Project, comp: CompFile, inside: tuple[str, ...] = ()) -> R
             first, last = first_frame_at_or_after(visible_in, rate), first_frame_at_or_after(visible_out, rate)
             assert first < last, f"layer {layer.id} is visible for no frame"
             assert last <= end, f"layer {layer.id} runs past the comp's end"
+            styles = _styles(project, layer, start, rate, grid)
+            placed, shutters = _placed_by(layer.transform, styles, start, rate, grid)
             overlays.append(Overlay(
                 layer=layer, start=start, first=first, end=last, top=k > last_footage, comp_rate=rate,
-                placement=None if layer.transform is None else placement(layer.transform, start, rate, grid),
+                placement=placed, style_shutters=shutters,
                 shutter=None if layer.motion_blur is None else _track(layer.motion_blur.shutter_deg, start, rate, grid, 1),
-                resolution=capture_resolution(layer, tuple(comp.size)),
+                resolution=capture_resolution(layer, tuple(comp.size), styles),
                 markers=tuple({"name": m.name, "t": float(Fraction(resolve_span(parse_literal(m.t, Field.LAYER), anchor=start,
                                                                          rate=rate, grid=grid), TICKS_PER_SECOND))}
                               for m in layer.markers)))

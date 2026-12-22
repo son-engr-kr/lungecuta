@@ -140,10 +140,10 @@ def test_graphics_and_precomp_layers_take_keys_masks_and_motion_blur(cut_project
     assert overlay.resolution == Fraction(5, 4) and overlay.samples == 4  # 1.2 raised to a step of 1/8
     with pytest.raises(AssertionError, match="remap is a property of footage layers, and title is a graphics layer"):
         ops.key(project, "main", "title", "remap", "b:2", "0s")
-    with pytest.raises(AssertionError, match="samples is a property of graphics layers, and shot1 is a footage layer"):
-        ops.set_value(project, "main", "shot1", "samples", 4)
+    with pytest.raises(AssertionError, match="resolution is a property of graphics layers, and shot1 is a footage layer"):
+        ops.set_value(project, "main", "shot1", "resolution", 2.0)
     refused = CliRunner().invoke(main, ["fcpxml", "main", "--project", str(cut_project)])
-    assert refused.exit_code != 0 and "has a transform, masks or motion blur" in str(refused.exception)
+    assert refused.exit_code != 0 and "has a transform, styles, masks or motion blur" in str(refused.exception)
     from test_precomp import with_precomp
 
     project, _ = with_precomp(cut_project)

@@ -46,7 +46,7 @@ def main() -> None:
                     matrix=cut.record.color.matrix, range_=cut.record.color.range))
                 timed("input transform", lambda: color.apply(into, decoded, threads))
                 working.append((decoded, weight))
-            shown = timed("shown (grade)", lambda: compose.shown(project, cut, working, threads))
+            shown = timed("shown (grade)", lambda: compose.shown(project, cut, index, working, threads))
             footage[cut.layer.id] = timed("place", lambda: compose.in_comp(project, cut, index, shown,
                                                                             tuple(resolved.comp.size)))
         out = timed("finish (output view)", lambda: compose.finish(project, resolved, index, footage, {}, threads))

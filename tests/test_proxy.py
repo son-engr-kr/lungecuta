@@ -1,7 +1,10 @@
+import json
+
 import numpy as np
 import pytest
 
 from lungecuta import color
+from lungecuta.media import decide
 from lungecuta.proxy import parity_frames, passes, proxy_size
 from lungecuta.schema.media import ParityNumbers
 from lungecuta.tools import run
@@ -13,8 +16,51 @@ def test_the_proxy_keeps_the_coded_frames_shape():
     assert proxy_size((3840, 2160), 540) == (960, 540)
     assert proxy_size((1920, 1080), 540) == (960, 540)
     assert proxy_size((3840, 2160), 1080) == (1920, 1080)
-    with pytest.raises(AssertionError, match="not a whole even number"):
-        proxy_size((2940, 1912), 540)
+    assert proxy_size((3024, 1964), 540) == (832, 540)  # a screen recording: 831.45, to the nearest even width
+    assert proxy_size((1280, 534), 540) == (1280, 534)  # fewer lines than the proxies have: its own size
+
+
+@pytest.mark.parametrize("rotation", [None, 90])
+def test_a_proxy_whose_width_was_rounded_is_shown_where_the_render_shows_the_original(tmp_path, rotation):
+    """302x196, a MacBook's screen in small, is 151 wide at 98 lines, and its proxy 152: each side
+    is placed by its own share of the original, so the picture is as large and stands where it does."""
+    from clips import put_comp
+    from lungecuta.comp import load_comp, resolve
+    from lungecuta.compose import layer_frame, placed_layer
+    from lungecuta.geometry import area_resize
+    from lungecuta.media import Project, import_file, set_root
+    from lungecuta.preview import Preview
+    from lungecuta.project import init_project
+
+    folder = init_project(tmp_path / "edit.lungecuta")
+    settings = json.loads((folder / "project.json").read_text())
+    (folder / "project.json").write_text(json.dumps(settings | {"proxy_height": 98}))
+    screens = tmp_path / "screens"
+    screens.mkdir()
+    set_root(folder, "screens", screens)
+    flat = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "gradients=size=302x196:rate=30:speed=0.00001:seed=5",
+            "-frames:v", "3", "-c:v", "libx264", "-qp", "0", "-pix_fmt", "yuv420p", "-chroma_sample_location", "left",
+            "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", str(tmp_path / "flat.mp4")]
+    run(flat)
+    turn = [] if rotation is None else ["-display_rotation", str(rotation)]
+    run(["ffmpeg", "-v", "error", *turn, "-i", str(tmp_path / "flat.mp4"), "-c", "copy", str(screens / "screen.mp4")])
+    record = import_file(Project.load(folder), screens / "screen.mp4", root="screens")
+    decide(Project.load(folder), "screen", "display", note="a screen recording", matrix="bt709", range_="limited")
+    assert record.proxy.size == (152, 98)
+
+    put_comp(folder, {"id": "main", "size": [320, 320], "rate": "30", "end": "f:3", "layers": [
+        {"id": "screen", "type": "footage", "media": "screen", "start": "f:0", "out": "f:3", "source_start": "f:0"}]})
+    project = Project.load(folder)
+    (cut,) = resolve(project, load_comp(project, "main")).cuts
+    preview = Preview(project, "main")
+    assert preview.size == (80, 80)
+    small, alpha = preview._layer(cut, 0)
+    preview.close()
+    whole, cover = placed_layer(project, cut, 0, layer_frame(project, cut, 0).frame, (320, 320))
+    np.testing.assert_allclose(alpha, area_resize(cover, (80, 80)), atol=1e-3)
+    across, down = (302, 196) if rotation is None else (196, 302)
+    assert alpha.sum() == pytest.approx(across / 4 * down / 4, rel=1e-4)
+    np.testing.assert_allclose(small, area_resize(whole, (80, 80)), atol=0.01)
 
 
 def test_parity_uses_first_last_and_nine_between():

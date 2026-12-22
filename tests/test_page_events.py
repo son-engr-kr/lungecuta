@@ -69,6 +69,15 @@ def test_only_a_layer_with_markers_is_keyed_by_them(cut_project):
         project, dataclasses.replace(plain, markers=()), (128, 72), plain.resolution, {})
 
 
+def test_one_event_kept_by_two_layers_makes_one_sound(sounding):  # noqa: F811
+    """A copy and the parts of a split page keep its events, which happen once."""
+    with_events(sounding)
+    run(sounding, "op", "duplicate", "main", "page")
+    run(sounding, "op", "split", "main", "page", "--at", "f:60")
+    placed = run(sounding, "op", "sfx", "main", "hit", "--on", "markers", "--named", "in")
+    assert placed["changes"] == ["hit placed on f:50 as hit.1 by its rise"]
+
+
 def test_sfx_lands_on_a_page_s_events(sounding):  # noqa: F811
     with_events(sounding)
     comp = json.loads((sounding / "comps" / "main.json").read_text())

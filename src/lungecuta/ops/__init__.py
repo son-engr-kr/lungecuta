@@ -14,11 +14,13 @@ from __future__ import annotations
 
 from .comps import new_comp, remove_comp
 from .edit import Edit
+from .effects import effect, uneffect
 from .grading import look, set_grade, unlook
+from .layers import delete, duplicate, isolate, stack
 from .properties import KEYED, OWNERS, SETTABLE, key, key_position, move_key, remap, set_masks, set_value, speed, unkey
 from .sounds import EVENTS, ROTATION, bed, duck, sfx, sound
 from .styles import style, transition, unstyle, untransition
-from .timing import captions, cut, graphic, move, place, ripple_delete, roll, slide, slip, snap, split, trim
+from .timing import captions, cut, graphic, hit, move, params, place, ripple_delete, roll, slide, slip, snap, split, trim
 
 
 # Every edit operation by the name `lungecuta op` and the editor give it: the one table both use.
@@ -27,8 +29,9 @@ OPERATIONS = {
     "split": split, "snap": snap, "place": place, "style": style, "unstyle": unstyle, "key": key, "unkey": unkey,
     "set": set_value, "remap": remap, "grade": set_grade, "masks": set_masks, "transition": transition,
     "untransition": untransition, "look": look, "unlook": unlook, "sfx": sfx, "move-key": move_key,
-    "graphic": graphic, "speed": speed, "sound": sound, "duck": duck, "bed": bed,
-    "cut": cut, "captions": captions,
+    "graphic": graphic, "params": params, "speed": speed, "sound": sound, "duck": duck, "bed": bed,
+    "cut": cut, "captions": captions, "hit": hit, "effect": effect, "uneffect": uneffect,
+    "duplicate": duplicate, "stack": stack, "isolate": isolate, "delete": delete,
 }
 
-__all__ = ['EVENTS', 'Edit', 'bed', 'captions', 'cut', 'duck', 'KEYED', 'OWNERS', 'SETTABLE', 'ROTATION', 'graphic', 'key', 'key_position', 'look', 'move', 'move_key', 'new_comp', 'remove_comp', 'place', 'remap', 'ripple_delete', 'roll', 'set_grade', 'set_masks', 'set_value', 'sfx', 'slide', 'slip', 'snap', 'sound', 'speed', 'split', 'style', 'transition', 'trim', 'unkey', 'unlook', 'unstyle', 'untransition', 'OPERATIONS']
+__all__ = ['EVENTS', 'Edit', 'bed', 'captions', 'cut', 'delete', 'duck', 'duplicate', 'effect', 'hit', 'isolate', 'stack', 'uneffect', 'KEYED', 'OWNERS', 'SETTABLE', 'ROTATION', 'graphic', 'key', 'key_position', 'look', 'move', 'move_key', 'new_comp', 'remove_comp', 'params', 'place', 'remap', 'ripple_delete', 'roll', 'set_grade', 'set_masks', 'set_value', 'sfx', 'slide', 'slip', 'snap', 'sound', 'speed', 'split', 'style', 'transition', 'trim', 'unkey', 'unlook', 'unstyle', 'untransition', 'OPERATIONS']

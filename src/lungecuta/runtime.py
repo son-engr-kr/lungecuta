@@ -1,9 +1,8 @@
 """What lungecuta needs beside its Python packages, checked by `lungecuta doctor` and fetched
 by `lungecuta setup`: the pinned ffmpeg build (`tools.py`), Playwright's headless Chromium,
 which renders graphics, Beat This!'s checkpoint, which makes beat maps, Gyroflow, which
-stabilizes, Kokoro's files, which say voice-over lines (`voice.py`), the lungecuta skill
-for Claude Code and Codex (`skill.py`), and the lungecuta command on the PATH, which a
-project's MCP configuration starts. The programs and models are also fetched on first
+stabilizes, Kokoro's files, which say voice-over lines (`voice.py`), the lungecuta skill for Claude Code
+and Codex (`skill.py`), and the lungecuta command on the PATH, which a project's MCP configuration starts. The programs and models are also fetched on first
 use; setup fetches them ahead, so that a first import or render does not stop to download."""
 from __future__ import annotations
 
@@ -16,8 +15,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import gyroflow, tools, voice
-from .guide import PUT_ON_PATH, SERVER
+from . import apple, gyroflow, tools, voice
+from .guide import INSTALL, PUT_ON_PATH, SERVER
 from .skill import current, install_skill, skill_files
 
 SETUP = "lungecuta setup"
@@ -70,6 +69,11 @@ def checks() -> list[dict[str, Any]]:
                               + ", ".join(f"{name} {'identical to the pinned one' if ok else 'missing or changed'}"
                                           for name, ok in verified.items()),
                     "fix": SETUP})
+    lacking = apple.missing()
+    out.append({"name": "macOS frameworks", "ok": not lacking,
+                "detail": "PyObjC for " + ", ".join(apple.FRAMEWORKS) + ", for flow, mattes and the commands that look at frames"
+                          + (f": {', '.join(lacking)} not installed" if lacking else ""),
+                "fix": f"`{INSTALL}` in the lungecuta repository"})
     place = chromium_place()
     out.append({"name": "chromium", "ok": chromium_ready(),
                 "detail": f"Playwright's headless shell, for graphics, in {place}", "fix": SETUP})
@@ -98,9 +102,9 @@ def checks() -> list[dict[str, Any]]:
 
 def setup() -> dict[str, Any]:
     """Fetch what is missing: the pinned ffmpeg, the headless Chromium, Gyroflow, the beat model,
-    the voice model; and write the skill for Claude Code and Codex. Installers' progress goes
-    to stderr, never
-    stdout, which carries the JSON (and, under lungecuta mcp, the protocol)."""
+    the voice model; and write the skill for Claude Code and Codex.
+    Installers' progress goes to stderr, never stdout, which carries the JSON (and, under
+    lungecuta mcp, the protocol)."""
     from .music import CHECKPOINT, checkpoint_file, fetch_checkpoint
 
     assert tools.supported(), (f"lungecuta pins an ffmpeg build for {tools.BUILD.system} on "

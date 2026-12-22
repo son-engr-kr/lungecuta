@@ -18,7 +18,7 @@ from .comp import load_comp, resolve
 from .files import content_hash
 from .ticks import parse_rate
 from .media import Project, load_record
-from .render import RENDER_DIR
+from .render import RENDER_DIR, of_a_clip
 from .schema.media import ColorDecided, TimeDecided
 from .ticks import TICKS_PER_SECOND, ticks_per_frame
 
@@ -92,10 +92,11 @@ def _renders(project: Project) -> list[dict[str, Any]]:
             precomp = project.directory / "comps" / f"{name}.json"
             if not precomp.is_file() or content_hash(precomp) != hash_:
                 stale.append(f"precomp {name} changed")
-        for name, hash_ in manifest.get("looks", []):
-            style = project.directory / "styles" / f"{name}.json"
-            if not style.is_file() or content_hash(style) != hash_:
-                stale.append(f"look {name} changed")
+        for kind in ("look", "style"):
+            for name, hash_ in manifest.get(f"{kind}s", []):
+                style = project.directory / "styles" / f"{name}.json"
+                if not style.is_file() or content_hash(style) != hash_:
+                    stale.append(f"{kind} {name} changed")
         for path, hash_ in manifest.get("luts", []):
             lut = project.directory / path
             if not lut.is_file() or content_hash(lut) != hash_:
@@ -108,6 +109,10 @@ def _renders(project: Project) -> list[dict[str, Any]]:
             record = load_record(project, key)
             if hash_ not in (record.hash, record.wav.hash if record.wav else None):
                 stale.append(f"{key} changed")
+            elif manifest.get("footage", {}).get(key) not in (None, of_a_clip(record, "draft" in manifest)):
+                stale.append(f"what {key}'s record decides changed (its colour, its rates or how it is decoded)")
+        if manifest["color"] != project.file.color.model_dump(mode="json"):
+            stale.append("the project's colour settings changed")
         out.append({"file": str(file), "preset": manifest["preset"], "comp": manifest["comp"]["id"],
                     "current": not stale, "why_not": stale})
     return out

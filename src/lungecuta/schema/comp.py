@@ -69,6 +69,23 @@ class Mask(_Part):
         return self
 
 
+class Matte(_Part):
+    """A mask found in the picture itself, on every frame (06-editing.md, Subject mattes):
+    `person`, the people in it, or `subject`, whatever stands out from its background, by
+    macOS's Vision framework on the layer's frame as shown, before its grade."""
+
+    shape: Literal["person", "subject"]
+    grow: float = Field(default=0.0, ge=-0.5, le=0.5, description="the matte's edge moved out by this fraction of the "
+                        "layer's height (in, when negative)")
+    feather: float = Field(default=0.0, ge=0, description="the matte blurred by a Gaussian of this sigma, a fraction "
+                           "of the layer's height")
+    invert: bool = False
+    mode: Literal["add", "subtract", "intersect"] = "add"
+
+
+AnyMask = Annotated[Mask | Matte, Field(discriminator="shape")]
+
+
 class Transform(_Part):
     """Where a layer's frame lands in the comp (*proposed* units): `position` of the layer's
     `anchor` as fractions of the comp's width and height, `anchor` as fractions of the
@@ -82,6 +99,9 @@ class Transform(_Part):
     opacity: float | Keys = 1.0
     rotation: float | Keys = Field(default=0.0, description="degrees, clockwise on screen about the anchor, "
                                    "as in After Effects")
+    edges: Literal["mirror"] | None = Field(default=None, description="what lies beyond the layer's frame: nothing when "
+                                            "absent, or its reflection, so a whip, a shake or a turn shows no black "
+                                            "(footage and precomps)")
 
 
 class MotionBlur(_Part):
@@ -99,6 +119,22 @@ class MotionBlur(_Part):
         return self
 
 
+class FootageMotionBlur(MotionBlur):
+    """A footage layer's motion blur: its own movement over the shutter, and with
+    `footage` the movement in the footage too (06-editing.md, Motion blur)."""
+
+    footage: bool = Field(default=False, description="average the source over the shutter as well, so footage played "
+                          "fast blurs as a camera's would (with `step`, over the whole held picture's shutter)")
+    samples: int | None = Field(default=None, ge=2, le=64, description="with `footage`: the moments over the shutter "
+                                "that are averaged; every source frame the shutter is open over when absent, which "
+                                "footage played many times faster makes slow")
+
+    @model_validator(mode="after")
+    def _samples(self) -> FootageMotionBlur:
+        assert self.samples is None or self.footage, "samples are the footage's own blur: set footage"
+        return self
+
+
 class PageMotionBlur(MotionBlur):
     """A graphics layer's motion blur: the page captured at several times over the shutter
     and averaged, each capture placed by the layer's transform at its time. lungecuta sees
@@ -111,7 +147,9 @@ class PageMotionBlur(MotionBlur):
 
 class StyleTime(_Part):
     """A style instance (03-project-format.md#styles): the style's tracks placed at `at`
-    in layer time, speed 1 from `source_start` outside its speed track."""
+    in layer time. As a footage layer's `time` it may change the speed, 1 from
+    `source_start` outside its speed track; in a layer's `styles` it may not, and any
+    number act together, on top of the layer's transform."""
 
     style: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")]
     at: str = _time("layer", "a span from the layer's start: where the style's anchor lands")
@@ -218,7 +256,7 @@ class Node(_Part):
     ops: list[GradeOp] = Field(default_factory=list)
     look: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")] | None = Field(
         default=None, description="a style in styles/ whose grade this node applies, instead of ops")
-    window: list[Mask] = Field(default_factory=list, description="where the node applies; none is everywhere")
+    window: list[AnyMask] = Field(default_factory=list, description="where the node applies; none is everywhere")
     key: Qualifier | None = Field(default=None, description="which colours the node applies to, with the window")
     mix: float = Field(default=1.0, ge=0, le=1)
 
@@ -262,16 +300,24 @@ class FootageLayer(_MediaLayer):
     source_start: str | None = Field(default=None, description="the source time at layer time 0; "
                                      "none when `time` gives remap keys", json_schema_extra={"x-time": "source"})
     time: Speed | Remap | StyleTime | None = None
-    retime: Literal["nearest", "blend"] | None = Field(
+    retime: Literal["nearest", "blend", "flow"] | None = Field(
         default=None, description="a source time between frames: absent shows the frame that holds it, "
-        "`nearest` the closest one, `blend` the two neighbours mixed in linear light")
+        "`nearest` the closest one, `blend` the two neighbours mixed in linear light, `flow` a frame made between "
+        "them from their motion (macOS's frame interpolation)")
+    step: int = Field(default=1, ge=1, description="comp frames each picture is held for, counted from the layer's start, as "
+                      "After Effects' posterize time holds them; the layer's own movement goes on")
     transform: Transform | None = None
+    styles: list[StyleTime] = Field(default_factory=list, description="styles on top of the transform, none with a "
+                                    "speed track (that one is the layer's `time`)")
+    blend: Literal["add"] | None = Field(default=None, description="how the layer meets what is under it: over it when "
+                                         "absent, or `add`, its light added in linear light (a light leak, a double "
+                                         "exposure)")
     grade: list[GradeOp] | GradeGraph = Field(default_factory=list, description="operations in order, in the "
                                               "working space, after the input transform and before the layer is "
                                               "placed; or a graph of serial nodes")
-    masks: list[Mask] = Field(default_factory=list, description="in order; the layer is seen only where they "
-                              "leave it, none showing the whole layer")
-    motion_blur: MotionBlur | None = None
+    masks: list[AnyMask] = Field(default_factory=list, description="in order; the layer is seen only where they "
+                                 "leave it, none showing the whole layer")
+    motion_blur: FootageMotionBlur | None = None
     sound: FootageSound | None = Field(default=None, description="the clip's own sound; absent, the layer is silent")
 
     @model_validator(mode="after")
@@ -280,6 +326,11 @@ class FootageLayer(_MediaLayer):
         assert remapped != (self.source_start is not None), (
             f"layer {self.id}: a layer has a source_start or remap keys, one of the two"
         )
+        blur = self.motion_blur
+        if blur is not None and blur.footage:
+            assert self.retime != "flow" or blur.samples is not None, (
+                f"layer {self.id}: the footage's own blur needs `samples` with retime flow, which can make any "
+                "number of moments over the shutter")
         return self
 
 
@@ -375,6 +426,11 @@ class GraphicsLayer(_Part):
     out: str = _time("layer", "a span from start: where the layer ends")
     params: dict[str, Any] = Field(default_factory=dict)
     transform: Transform | None = None
+    styles: list[StyleTime] = Field(default_factory=list, description="styles on top of the transform, with no speed "
+                                    "or exposure track")
+    blend: Literal["add"] | None = Field(default=None, description="as a footage layer's: with `add` the page's light "
+                                         "(through the inverse view) is added in linear light, and the page takes its "
+                                         "place in the stack as footage does")
     masks: list[Mask] = Field(default_factory=list, description="in order; the layer is seen only where they "
                               "leave it, none showing the whole layer")
     motion_blur: PageMotionBlur | None = None
@@ -382,6 +438,12 @@ class GraphicsLayer(_Part):
                                      "captured at; absent, its transform's largest scale (at least 1), so a page "
                                      "scaled up is drawn at the size it is seen")
     markers: list[Marker] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _edges(self) -> GraphicsLayer:
+        assert self.transform is None or self.transform.edges is None, (
+            f"layer {self.id}: a page has no picture beyond its frame to mirror")
+        return self
 
 
 class PrecompLayer(_Part):
@@ -397,7 +459,11 @@ class PrecompLayer(_Part):
                      json_schema_extra={"x-time": "layer"})
     out: str = _time("layer", "a span from start: where the layer ends")
     transform: Transform | None = None
-    masks: list[Mask] = Field(default_factory=list)
+    styles: list[StyleTime] = Field(default_factory=list, description="styles on top of the transform, with no speed track")
+    motion_blur: MotionBlur | None = Field(default=None, description="its own movement over the shutter, as a footage "
+                                           "layer's; what moves inside the precomp has its own")
+    blend: Literal["add"] | None = Field(default=None, description="as a footage layer's")
+    masks: list[AnyMask] = Field(default_factory=list)
     markers: list[Marker] = Field(default_factory=list)
 
 

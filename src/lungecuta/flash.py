@@ -21,7 +21,8 @@ six transitions.
 Chosen where the definition gives no number for a video frame (*proposed*):
 - the frame is the screen, filling its height, so the 10 degree field (WCAG's Note 1: a
   341 x 256 rectangle of a 1024 x 768 screen) is a rectangle of that shape a third of the
-  frame's height;
+  frame's height. On a frame narrower than that it reaches past both sides, where nothing
+  flashes, since the limit is an area of the field and not of the picture;
 - luminance is averaged over cells a three-hundredth of the frame's height, a tenth of a
   degree of that field: WCAG excepts "a fine, balanced, pattern" whose squares are smaller
   than 0.1 degree, and averaging over cells that size is what removes one;
@@ -46,6 +47,7 @@ import PyOpenColorIO as ocio
 from . import color
 from .decode import frame_rgb, raw_frames
 from .geometry import area_resize
+from .media import Project
 from .tools import run
 
 CHANGE = 0.1  # "10% or more of the maximum relative luminance (1.0)"
@@ -142,15 +144,68 @@ def flashing_spans(cells: np.ndarray, frames: np.ndarray, rate: Fraction) -> tup
     return cells[hits], frames[hits], frames[hits + n]
 
 
+class Flashes:
+    """The rule over a picture's frames, given one at a time: `cells` makes a frame's luminance,
+    `push` takes them in order, and `found` says where it fails. A rendered file goes through it
+    (`flash`), and so do the frames `lungecuta review` draws."""
+
+    def __init__(self, size: tuple[int, int], rate: Fraction, processor: ocio.CPUProcessor) -> None:
+        width, height = size
+        # up to a tenth of a degree a cell; pixels that large already stay as they are: no finer pattern exists
+        self.grid = (max(1, round(width * CELL_ROWS / height)), CELL_ROWS) if height > CELL_ROWS else size
+        rows = max(1, round(self.grid[1] * FIELD_ROWS / CELL_ROWS))
+        self.field = (round(rows * FIELD_SHAPE), rows)
+        self.size, self.rate, self.processor, self.count = size, rate, processor, 0
+        self.tracker = Transitions(self.grid[0] * self.grid[1])
+
+    def cells(self, rgb: np.ndarray, threads: int | None = None) -> np.ndarray:
+        """A display-encoded frame's relative luminance, a cell each: of what a display can show, so
+        codes outside nominal black and white are clipped. `rgb` is used up."""
+        np.clip(rgb, 0, 1, out=rgb)
+        color.apply(self.processor, rgb, threads)
+        luminance = np.ascontiguousarray(rgb[..., 1:2])
+        return (area_resize(luminance, self.grid) if self.grid != self.size else luminance).reshape(-1)
+
+    def push(self, cells: np.ndarray) -> None:
+        self.tracker.push(self.count, cells)
+        self.count += 1
+
+    def found(self) -> dict[str, Any]:
+        """The stretches of frames that fail, each with the largest share of a field that flashes at
+        once and where that field is, and how near the rest came."""
+        cells, frames = self.tracker.finish()
+        span_cells, firsts, lasts = flashing_spans(cells, frames, self.rate)
+        cover = np.zeros(self.count + 1, np.int64)
+        np.add.at(cover, firsts, 1)
+        np.add.at(cover, lasts + 1, -1)
+        failures, largest = [], 0.0
+        for frame in np.flatnonzero(np.cumsum(cover)[:self.count] > 0):
+            flashing = np.zeros(self.grid[0] * self.grid[1], bool)
+            flashing[span_cells[(firsts <= frame) & (lasts >= frame)]] = True
+            share, (column, row) = _largest_share(flashing.reshape(self.grid[1], self.grid[0]), self.field)
+            largest = max(largest, share)
+            if share <= AREA:
+                continue
+            centre = _centre(column, row, self.field, self.grid)
+            if failures and frame == failures[-1]["to_frame"] + 1:
+                failures[-1]["to_frame"] = int(frame)
+                if share > failures[-1]["share"]:
+                    failures[-1] |= {"share": round(share, 3), "field_centre": centre}
+            else:
+                failures.append({"from_frame": int(frame), "to_frame": int(frame), "share": round(share, 3), "field_centre": centre})
+        return {"failures": failures, "transitions": int(len(frames)),
+                "cells_flashing_somewhere": int(len(np.unique(span_cells))), "largest_share": round(largest, 3)}
+
+
 def _largest_share(flashing: np.ndarray, field: tuple[int, int]) -> tuple[float, tuple[int, int]]:
     """The largest share of any field-sized rectangle the flashing cells cover, and where
-    that rectangle's top-left cell is (column, row)."""
-    columns, rows = field
+    the top-left cell of what lies on the frame of it is (column, row)."""
+    columns, rows = min(field[0], flashing.shape[1]), field[1]
     summed = np.zeros((flashing.shape[0] + 1, flashing.shape[1] + 1), np.int64)
     summed[1:, 1:] = flashing.cumsum(0).cumsum(1)
     boxes = summed[rows:, columns:] - summed[:-rows, columns:] - summed[rows:, :-columns] + summed[:-rows, :-columns]
     row, column = np.unravel_index(int(boxes.argmax()), boxes.shape)
-    return float(boxes[row, column]) / (rows * columns), (int(column), int(row))
+    return float(boxes[row, column]) / (field[0] * field[1]), (int(column), int(row))
 
 
 def probe(file: Path) -> dict[str, Any]:
@@ -168,65 +223,45 @@ def flash(file: Path, *, config_name: str, display: str, view: str, threads: int
     assert str(video.get("nb_frames", "")).isdigit(), f"{file.name}: the container gives no frame count"
     count = int(video["nb_frames"])
     num, den = (int(x) for x in video["r_frame_rate"].split("/"))
-    rate = Fraction(num, den)
-    if height > CELL_ROWS:
-        grid = (max(1, round(width * CELL_ROWS / height)), CELL_ROWS)
-    else:  # every pixel is a tenth of a degree or more already: no finer pattern exists
-        grid = (width, height)
-    field_rows = max(1, round(grid[1] * FIELD_ROWS / CELL_ROWS))
-    field = (round(field_rows * FIELD_SHAPE), field_rows)
-    assert field[0] <= grid[0], f"{file.name} is narrower than WCAG's 10 degree field at its height"
-    processor = luminance_processor(config_name, display, view)
-    tracker = Transitions(grid[0] * grid[1])
+    flashes = Flashes((width, height), Fraction(num, den), luminance_processor(config_name, display, view))
     location = video.get("chroma_location", "unspecified")
-    for index, data in enumerate(raw_frames(file, pix_fmt=video["pix_fmt"], size=(width, height), count=count)):
+    for data in raw_frames(file, pix_fmt=video["pix_fmt"], size=(width, height), count=count):
         rgb = frame_rgb(data, (width, height), pix_fmt=video["pix_fmt"], chroma_location=location,
                         matrix=TAG_MATRIX[video["color_space"]], range_=TAG_RANGE[video["color_range"]])
-        np.clip(rgb, 0, 1, out=rgb)  # what a display can show of codes outside nominal black and white
-        color.apply(processor, rgb, threads)
-        luminance = np.ascontiguousarray(rgb[..., 1:2])
-        cells = area_resize(luminance, grid) if grid != (width, height) else luminance
-        tracker.push(index, cells.reshape(-1))
-    cells, frames = tracker.finish()
-    spans = flashing_spans(cells, frames, rate)
-
-    span_cells, firsts, lasts = spans
-    cover = np.zeros(count + 1, np.int64)
-    np.add.at(cover, firsts, 1)
-    np.add.at(cover, lasts + 1, -1)
-    shares: dict[int, tuple[float, tuple[int, int]]] = {}
-    for frame in np.flatnonzero(np.cumsum(cover)[:count] > 0):
-        flashing = np.zeros(grid[0] * grid[1], bool)
-        flashing[span_cells[(firsts <= frame) & (lasts >= frame)]] = True
-        shares[int(frame)] = _largest_share(flashing.reshape(grid[1], grid[0]), field)
-    failing = [frame for frame, (share, _) in shares.items() if share > AREA]
-    failures = []
-    for frame in failing:
-        share, (column, row) = shares[frame]
-        if failures and frame == failures[-1]["to_frame"] + 1:
-            run_ = failures[-1]
-            run_["to_frame"] = frame
-            if share > run_["share"]:
-                run_["share"], run_["field_centre"] = round(share, 3), _centre(column, row, field, grid)
-        else:
-            failures.append({"from_frame": frame, "to_frame": frame, "share": round(share, 3),
-                             "field_centre": _centre(column, row, field, grid)})
+        flashes.push(flashes.cells(rgb, threads))
+    found = flashes.found()
     return {
         "file": file.name,
         "standard": "WCAG 2.2, general flash threshold (success criterion 2.3.1)",
-        "ok": not failures,
-        "failures": failures,
+        "ok": not found["failures"],
+        "failures": found["failures"],
         "frames": count,
-        "transitions": int(len(frames)),
-        "cells_flashing_somewhere": int(len(np.unique(span_cells))),
-        "largest_share": round(max((s for s, _ in shares.values()), default=0.0), 3),
-        "cells": list(grid),
-        "field_cells": list(field),
+        "transitions": found["transitions"],
+        "cells_flashing_somewhere": found["cells_flashing_somewhere"],
+        "largest_share": found["largest_share"],
+        "cells": list(flashes.grid),
+        "field_cells": list(flashes.field),
         "display": display,
         "not_checked": ["red flashes: WCAG 2.2's working definition comes from ISO 9241-391, not read"],
     }
 
 
+def in_the_comp(project: Project, manifest: dict[str, Any], failures: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """A render's failing stretches with where each is in the comp it was made from: the comp frame
+    it begins and ends on, the beat, the layers on screen meanwhile. None when the comp is not the
+    one the render was made from any more."""
+    from .comp import load_comp, resolve
+    from .files import content_hash
+    from .look import stretch
+
+    made_from = project.directory / "comps" / f"{manifest['comp']['id']}.json"
+    if not made_from.is_file() or content_hash(made_from) != manifest["comp"]["hash"]:
+        return None
+    resolved, step = resolve(project, load_comp(project, manifest["comp"]["id"])), manifest.get("draft", {}).get("step", 1)
+    return [one | {"in_comp": stretch(resolved, one["from_frame"] * step, min(one["to_frame"] * step, resolved.end - 1))}
+            for one in failures]
+
+
 def _centre(column: int, row: int, field: tuple[int, int], grid: tuple[int, int]) -> list[float]:
-    """The middle of a field-sized rectangle at a top-left cell, in fractions of the frame."""
-    return [round((column + field[0] / 2) / grid[0], 3), round((row + field[1] / 2) / grid[1], 3)]
+    """The middle of what lies on the frame of a field at a top-left cell, in fractions of the frame."""
+    return [round((column + min(field[0], grid[0]) / 2) / grid[0], 3), round((row + field[1] / 2) / grid[1], 3)]

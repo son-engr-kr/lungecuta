@@ -518,7 +518,8 @@
             {
               "enum": [
                 "nearest",
-                "blend"
+                "blend",
+                "flow"
               ],
               "type": "string"
             },
@@ -527,8 +528,15 @@
             }
           ],
           "default": null,
-          "description": "a source time between frames: absent shows the frame that holds it, `nearest` the closest one, `blend` the two neighbours mixed in linear light",
+          "description": "a source time between frames: absent shows the frame that holds it, `nearest` the closest one, `blend` the two neighbours mixed in linear light, `flow` a frame made between them from their motion (macOS's frame interpolation)",
           "title": "Retime"
+        },
+        "step": {
+          "default": 1,
+          "description": "comp frames each picture is held for, counted from the layer's start, as After Effects' posterize time holds them; the layer's own movement goes on",
+          "minimum": 1,
+          "title": "Step",
+          "type": "integer"
         },
         "transform": {
           "anyOf": [
@@ -540,6 +548,28 @@
             }
           ],
           "default": null
+        },
+        "styles": {
+          "description": "styles on top of the transform, none with a speed track (that one is the layer's `time`)",
+          "items": {
+            "$ref": "#/$defs/StyleTime"
+          },
+          "title": "Styles",
+          "type": "array"
+        },
+        "blend": {
+          "anyOf": [
+            {
+              "const": "add",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "how the layer meets what is under it: over it when absent, or `add`, its light added in linear light (a light leak, a double exposure)",
+          "title": "Blend"
         },
         "grade": {
           "anyOf": [
@@ -577,7 +607,23 @@
         "masks": {
           "description": "in order; the layer is seen only where they leave it, none showing the whole layer",
           "items": {
-            "$ref": "#/$defs/Mask"
+            "discriminator": {
+              "mapping": {
+                "ellipse": "#/$defs/Mask",
+                "person": "#/$defs/Matte",
+                "rectangle": "#/$defs/Mask",
+                "subject": "#/$defs/Matte"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "$ref": "#/$defs/Matte"
+              }
+            ]
           },
           "title": "Masks",
           "type": "array"
@@ -585,7 +631,7 @@
         "motion_blur": {
           "anyOf": [
             {
-              "$ref": "#/$defs/MotionBlur"
+              "$ref": "#/$defs/FootageMotionBlur"
             },
             {
               "type": "null"
@@ -614,6 +660,50 @@
         "type"
       ],
       "title": "FootageLayer",
+      "type": "object"
+    },
+    "FootageMotionBlur": {
+      "additionalProperties": false,
+      "description": "A footage layer's motion blur: its own movement over the shutter, and with\n`footage` the movement in the footage too (06-editing.md, Motion blur).",
+      "properties": {
+        "shutter_deg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "$ref": "#/$defs/Keys"
+            }
+          ],
+          "description": "degrees of a frame, 0 to 720 as After Effects allows",
+          "title": "Shutter Deg"
+        },
+        "footage": {
+          "default": false,
+          "description": "average the source over the shutter as well, so footage played fast blurs as a camera's would (with `step`, over the whole held picture's shutter)",
+          "title": "Footage",
+          "type": "boolean"
+        },
+        "samples": {
+          "anyOf": [
+            {
+              "maximum": 64,
+              "minimum": 2,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "with `footage`: the moments over the shutter that are averaged; every source frame the shutter is open over when absent, which footage played many times faster makes slow",
+          "title": "Samples"
+        }
+      },
+      "required": [
+        "shutter_deg"
+      ],
+      "title": "FootageMotionBlur",
       "type": "object"
     },
     "FootageSound": {
@@ -832,6 +922,28 @@
             }
           ],
           "default": null
+        },
+        "styles": {
+          "description": "styles on top of the transform, with no speed or exposure track",
+          "items": {
+            "$ref": "#/$defs/StyleTime"
+          },
+          "title": "Styles",
+          "type": "array"
+        },
+        "blend": {
+          "anyOf": [
+            {
+              "const": "add",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "as a footage layer's: with `add` the page's light (through the inverse view) is added in linear light, and the page takes its place in the stack as footage does",
+          "title": "Blend"
         },
         "masks": {
           "description": "in order; the layer is seen only where they leave it, none showing the whole layer",
@@ -1269,6 +1381,55 @@
       "title": "Mask",
       "type": "object"
     },
+    "Matte": {
+      "additionalProperties": false,
+      "description": "A mask found in the picture itself, on every frame (06-editing.md, Subject mattes):\n`person`, the people in it, or `subject`, whatever stands out from its background, by\nmacOS's Vision framework on the layer's frame as shown, before its grade.",
+      "properties": {
+        "shape": {
+          "enum": [
+            "person",
+            "subject"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "grow": {
+          "default": 0.0,
+          "description": "the matte's edge moved out by this fraction of the layer's height (in, when negative)",
+          "maximum": 0.5,
+          "minimum": -0.5,
+          "title": "Grow",
+          "type": "number"
+        },
+        "feather": {
+          "default": 0.0,
+          "description": "the matte blurred by a Gaussian of this sigma, a fraction of the layer's height",
+          "minimum": 0,
+          "title": "Feather",
+          "type": "number"
+        },
+        "invert": {
+          "default": false,
+          "title": "Invert",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "add",
+          "enum": [
+            "add",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "title": "Matte",
+      "type": "object"
+    },
     "MotionBlur": {
       "additionalProperties": false,
       "description": "The layer's motion blur (06-editing.md, Motion blur): its own movement over an\noutput shutter, `shutter_deg` of a frame from the frame's time (keyable in layer\ntime, so a style or a key can open it only during a whip).",
@@ -1338,7 +1499,23 @@
         "window": {
           "description": "where the node applies; none is everywhere",
           "items": {
-            "$ref": "#/$defs/Mask"
+            "discriminator": {
+              "mapping": {
+                "ellipse": "#/$defs/Mask",
+                "person": "#/$defs/Matte",
+                "rectangle": "#/$defs/Mask",
+                "subject": "#/$defs/Matte"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "$ref": "#/$defs/Matte"
+              }
+            ]
           },
           "title": "Window",
           "type": "array"
@@ -1486,9 +1663,59 @@
           ],
           "default": null
         },
+        "styles": {
+          "description": "styles on top of the transform, with no speed track",
+          "items": {
+            "$ref": "#/$defs/StyleTime"
+          },
+          "title": "Styles",
+          "type": "array"
+        },
+        "motion_blur": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MotionBlur"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "its own movement over the shutter, as a footage layer's; what moves inside the precomp has its own"
+        },
+        "blend": {
+          "anyOf": [
+            {
+              "const": "add",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "as a footage layer's",
+          "title": "Blend"
+        },
         "masks": {
           "items": {
-            "$ref": "#/$defs/Mask"
+            "discriminator": {
+              "mapping": {
+                "ellipse": "#/$defs/Mask",
+                "person": "#/$defs/Matte",
+                "rectangle": "#/$defs/Mask",
+                "subject": "#/$defs/Matte"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "$ref": "#/$defs/Matte"
+              }
+            ]
           },
           "title": "Masks",
           "type": "array"
@@ -1953,7 +2180,7 @@
     },
     "StyleTime": {
       "additionalProperties": false,
-      "description": "A style instance (03-project-format.md#styles): the style's tracks placed at `at`\nin layer time, speed 1 from `source_start` outside its speed track.",
+      "description": "A style instance (03-project-format.md#styles): the style's tracks placed at `at`\nin layer time. As a footage layer's `time` it may change the speed, 1 from\n`source_start` outside its speed track; in a layer's `styles` it may not, and any\nnumber act together, on top of the layer's transform.",
       "properties": {
         "style": {
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
@@ -2080,6 +2307,20 @@
           "default": 0.0,
           "description": "degrees, clockwise on screen about the anchor, as in After Effects",
           "title": "Rotation"
+        },
+        "edges": {
+          "anyOf": [
+            {
+              "const": "mirror",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "what lies beyond the layer's frame: nothing when absent, or its reflection, so a whip, a shake or a turn shows no black (footage and precomps)",
+          "title": "Edges"
         }
       },
       "title": "Transform",

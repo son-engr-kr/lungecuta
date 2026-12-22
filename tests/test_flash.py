@@ -55,6 +55,17 @@ def alternating(size, period: int, count: int, low: float = 0.0, high: float = 1
     return frames
 
 
+def test_a_frame_narrower_than_the_field_is_held_against_the_whole_field(tmp_path):
+    """WCAG's limit is an area of the field: a frame 0.3 as wide as it is high, flashing whole, covers
+    0.3 / (341 / 256 / 3) of it, and one 0.1 as wide under a quarter."""
+    for width, ok in ((90, False), (30, True)):
+        write(tmp_path / f"{width}.mov", alternating((width, 300), 3, 36))
+        result = run(tmp_path / f"{width}.mov")
+        assert result["ok"] == ok and result["field_cells"] == [133, 100] and result["cells"] == [width, 300]
+        assert result["largest_share"] == round(width / 133, 3)
+        assert ok or result["failures"][0]["field_centre"][0] == 0.5
+
+
 def test_relative_luminance_is_wcags_formula_on_an_srgb_display():
     codes = np.linspace(0, 1, 256, dtype=np.float32)
     rgb = np.ascontiguousarray(np.repeat(codes[:, None, None], 3, axis=2).reshape(16, 16, 3))

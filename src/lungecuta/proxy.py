@@ -55,15 +55,13 @@ _FFMPEG_RANGE = {"full": "pc", "limited": "tv"}
 
 
 def proxy_size(coded: tuple[int, int], height: int) -> tuple[int, int]:
-    """The proxy keeps the coded frame's shape at `height` lines. A width that is not a
-    whole even number is an error, not a rounding."""
+    """The coded frame's shape at `height` lines, to the nearest even width, or the frame's own
+    size when it has no more lines than that. The preview places each side of a proxy by its own
+    share of the original, so what the width is rounded by moves nothing."""
     width, coded_height = coded
-    scaled = Fraction(width * height, coded_height)
-    assert scaled.denominator == 1 and scaled % 2 == 0, (
-        f"a {width}x{coded_height} frame at {height} lines is {float(scaled):.2f} wide, "
-        "not a whole even number; choose another proxy_height"
-    )
-    return int(scaled), height
+    if coded_height <= height:
+        return coded
+    return 2 * max(1, round(Fraction(width * height, 2 * coded_height))), height
 
 
 def downscale_operators(layout: Layout, chroma_location: str, coded: tuple[int, int], size: tuple[int, int]):

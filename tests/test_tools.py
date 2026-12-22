@@ -76,11 +76,25 @@ def test_ffmpeg_is_the_pinned_build_and_git_comes_from_the_path():
     assert tool("git") == shutil.which("git")
 
 
+def test_doctor_names_the_frameworks_an_update_brought_and_did_not_install(monkeypatch):
+    """An editable install that was pulled and not installed again has the code and not its packages."""
+    import importlib.util
+
+    from lungecuta import apple
+
+    found = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *rest: None if name == "Vision" else found(name, *rest))
+    assert apple.missing() == ["Vision"]
+    printed = json.loads(CliRunner().invoke(main, ["doctor"], catch_exceptions=False).output)
+    (row,) = [check for check in printed["checks"] if check["name"] == "macOS frameworks"]
+    assert not row["ok"] and row["detail"].endswith(": Vision not installed") and "uv tool install" in row["fix"]
+
+
 def test_doctor_reports_each_requirement():
     result = CliRunner().invoke(main, ["doctor"], catch_exceptions=False)
     printed = json.loads(result.output)
-    assert [check["name"] for check in printed["checks"]] == ["platform", "ffmpeg", "chromium", "gyroflow", "beat model",
-                                                              "voice model", "skill", "command"]
+    assert [check["name"] for check in printed["checks"]] == ["platform", "ffmpeg", "macOS frameworks", "chromium", "gyroflow",
+                                                              "beat model", "voice model", "skill", "command"]
     assert printed["ok"] == all(check["ok"] for check in printed["checks"])
     assert result.exit_code == (0 if printed["ok"] else 1)
     assert all(("fix" in check) != check["ok"] for check in printed["checks"][1:])

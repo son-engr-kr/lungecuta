@@ -1164,3 +1164,89 @@ is 5.94 stops over grey read as limited (5.17 as full); its black would be 145.4
 | `CAM dbgi` in the LRF | none of the 72 |
 | LRF luma less the MP4's (3x3 means, 8-bit codes), every keyframe | mean -0.056 to -0.010 a keyframe; the 1st, 50th and 99th percentiles at most 1.14 codes apart |
 | the MP4's two audio streams, first three clips | the same sound at lags of 154, 2 and 146 samples, correlation 0.9980, 0.9989 and 0.9989 there |
+
+## Frames made between two: `uv run python bench/flow_check.py VIDEO NAME@SECONDS...`
+
+2026-12-22. The footage of this section and the three after it is an open film, Tears of Steel
+((CC) Blender Foundation, mango.blender.org, CC BY 3.0): the first 100 MiB of
+`https://media.xiph.org/mango/tears_of_steel_1080p.webm`, 1920x800 at 24 frames a second.
+Every other frame of 25 is left out and made from its two neighbours, in the working space at
+960x400, by the three `retime` settings: `flow` (macOS's VTFrameRateConversion at its best
+quality), `blend` (a mix in linear light) and holding the frame before. PSNR in dB against the
+frame left out, on the display's codes, the mean of 12.
+
+| part, seconds in | flow | blend | hold | flow the best of the three |
+| --- | --- | --- | --- | --- |
+| engines, 10 | 27.18 | 26.67 | 23.83 | 5 of 12 |
+| two people on a bridge, 27 | 38.63 | 35.50 | 32.49 | 12 |
+| robots, 63 | 42.79 | 41.75 | 39.16 | 12 |
+| a city, 70 | 44.04 | 42.25 | 36.30 | 12 |
+| a hand-held shot past a rope, 100 | 34.44 | 32.29 | 29.84 | 10 |
+| a rope up close, 104 | 44.78 | 37.66 | 33.63 | 12 |
+| a room, 128 | 39.87 | 31.11 | 28.09 | 12 |
+
+So flow is nearer the real frame than a mix by 0.5 to 8.8 dB, and not on every frame: on the
+engines, large and close and crossing one another, the mix or the held frame was as near or
+nearer on seven of twelve.
+PSNR says how near a frame is and not how it looks: a mix is soft with two outlines, a failed
+flow is torn. It took 38 to 63 ms a frame with two of these running at once and other work on
+the machine.
+
+Each frame was made twice, in two runs of the whole table. 8 and 3 of the 84 pairs differed, in
+at most 8 samples of 1,152,000 and by at most 0.44 ten-bit codes on the display; the others were
+the same to the bit. So a render with flow is repeatable to that and no further, and the tests
+allow it.
+
+### What one frame leaves for the next: `uv run python bench/flow_carry.py`
+
+2026-12-22. The two frames go to macOS with their mean taken off, and it is put back after. Given
+as they are, on a GPU busy with other work (load 14 to 28), macOS made 7 of 13,173 frames too
+light or too dark as a whole: the one looked at was off by about 0.10 of the working space, 100
+ten-bit codes, the difference between the mean of the pair before it and its own. That is a flash
+of one frame, and with the mean taken off none of 8,027 had one in the same test. That was a script
+of a review, not kept; this one asks the same thing. On a quieter machine it did not catch the
+fault: 0 of 7,546 and 0 of 1,901 as they are, 0 of 4,864 and 0 of 2,215 with the mean off. So what
+is shown is that the fault exists, that it was not seen again with the mean off, and that taking
+the mean off costs nothing in nearness: the table above, made with it, is within 0.04 dB of the
+one made without. It adds about 8 ms a frame (30 to 33 ms before, 38 to 42 after, two running).
+
+## Mattes: `uv run python bench/mattes_check.py VIDEO OUT_DIR NAME@SECONDS...`
+
+2026-12-22, the same film at 1280x533, 48 frames in a row inside one shot each. `steps` is the
+mean change of the matte from a frame to the next over the whole frame, what moves included.
+
+| part, seconds in | matte | ms a frame | covers, first and last frame | steps | largest step |
+| --- | --- | --- | --- | --- | --- |
+| two people on a bridge, 27 | person | 36 | 0.200, 0.208 | 0.0070 | 0.0216 |
+| | subject | 17 | 0.210, 0.234 | 0.0041 | 0.0101 |
+| a man behind a machine, close, 60 | person | 37 | 0.336, 0.368 | 0.0665 | 0.1656 |
+| | subject | 19 | 0.545, 0.611 | 0.0168 | 0.0546 |
+| a dark room, one man near and one far, 125 | person | 38 | 0.222, 0.296 | 0.0283 | 0.1076 |
+| | subject | 18 | 0.460, 0.260 | 0.0276 | 0.1056 |
+| a man lying down, his face covered at first, 100 | person | 52 | 0.002, 0.340 | 0.1082 | 0.3362 |
+| | subject | 26 | 0.546, 0.505 | 0.0169 | 0.0563 |
+
+The first matte of a process takes 0.3 to 0.4 s, and 1.6 s was seen once. All 384 mattes came
+out the same a second time. Looked at (the PNGs it writes): on the bridge both are clean but
+for the railing across the two, parts of which are taken with them. In the dark and crowded
+shots parts come and go from frame to frame: a sleeve, a blanket, the second man, found on some
+frames and not on others; and a man whose face is covered is not a person until it shows, when
+a third of the frame comes in at once. A matte is for a plain figure clear of its background,
+and one used in an edit is looked at on every frame it is on.
+
+## Motion blur of a layer's own movement: `uv run python bench/blur_cost.py`
+
+2026-12-22, with other jobs on the machine (load 7 to 14 on 15 cores), so only the ratios of the
+times mean much. A layer of the comp's size whose
+corners go 400 pixels in one shutter: every placement made and added up, against
+`geometry.place_mean`, in ms for one frame.
+
+| movement | 960x540: each, the mean | 1920x1080: each, the mean | largest difference, linear light |
+| --- | --- | --- | --- |
+| sideways | 1753, 81 | 6763, 225 | 3.6e-7 |
+| growing | 1595, 1536 | 7148, 7040 | 0 |
+| turning | 7309, 7158 | 29232, 28999 | 0 |
+
+One turned placement by torch's sampler in double precision against scipy's `map_coordinates`,
+which it replaced: 17 against 42 ms, and 69 against 172 ms, the same to 3e-8. In the editor's
+preview the worst frame of `whip` on a 960x540 comp went from 830 to 102 ms.

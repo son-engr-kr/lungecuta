@@ -79,11 +79,11 @@ def round_half_up(value: Fraction) -> int:
 
 def first_frame_at_or_after(ticks: int, rate: Fraction) -> int:
     """The frame a cut at `ticks` lands on: the first frame boundary at or after it."""
-    assert ticks >= 0, f"a cut cannot be before the start of the comp ({ticks} ticks)"
+    assert ticks >= 0, f"a cut cannot be before the start of the comp ({ticks / TICKS_PER_SECOND:.3f} s)"
     return -(-ticks // ticks_per_frame(rate))
 
 
 def nearest_sample(ticks: int, sample_rate: int) -> int:
     """The sample an audio time lands on: the nearest one, halves rounding up."""
-    assert ticks >= 0, f"an audio time cannot be before the start of the comp ({ticks} ticks)"
+    assert ticks >= 0, f"an audio time cannot be before the start of the comp ({ticks / TICKS_PER_SECOND:.3f} s)"
     return round_half_up(Fraction(ticks, ticks_per_sample(sample_rate)))

@@ -12,13 +12,15 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Iterator
 from contextlib import ExitStack, contextmanager
+from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 
-from . import color, fx, grade, graphics, overlays
+from . import color, flow, fx, grade, graphics, mattes, overlays
 from .comp import Cut, Nest, Overlay, Placement, Resolved
 from .decode import frame_rgb, raw_span, read_raw
-from .geometry import mask_alpha, oriented, place
+from .geometry import mask_alpha, oriented, place, place_mean
 from .media import Project
 from .parallel import in_order
 from .ticks import ticks_per_frame
@@ -56,32 +58,65 @@ def _cut_frames(project: Project, cut: Cut) -> Iterator[list[tuple[bytes, float]
         assert next(span, None) is None, f"layer {cut.layer.id}: the decode had frames left"
 
 
-def blended(project: Project, frames: list[tuple[np.ndarray, float]]) -> np.ndarray:
-    """Working-space frames mixed by weight in linear light, where frame interpolation
-    averages (04-color.md); one frame comes back as it is."""
-    if len(frames) == 1:
-        return frames[0][0]
+def _linear(project: Project):
+    """The processors from the working space to its linear light and back."""
     settings = project.file.color
-    to_linear = color.cpu_processor(settings.config, settings.working, settings.linear)
-    back = color.cpu_processor(settings.config, settings.linear, settings.working)
+    return (color.cpu_processor(settings.config, settings.working, settings.linear),
+            color.cpu_processor(settings.config, settings.linear, settings.working))
+
+
+def blended(project: Project, frames: Iterable[tuple[np.ndarray, float]], threads: int | None = None) -> np.ndarray:
+    """Working-space frames mixed by weight in linear light, where frame interpolation
+    averages (04-color.md), taken one at a time; one frame comes back as it is."""
+    to_linear, back = _linear(project)
+    frames = iter(frames)
+    held = next(frames)
     total = None
-    for frame, weight in frames:
-        linear = np.ascontiguousarray(frame)
-        color.apply(to_linear, linear)
-        total = linear * np.float32(weight) if total is None else total + linear * np.float32(weight)
-    total = np.ascontiguousarray(total, dtype=np.float32)
-    color.apply(back, total)
+    for following in frames:
+        for frame, weight in ((held, following) if total is None else (following,)):
+            linear = np.ascontiguousarray(frame)
+            color.apply(to_linear, linear, threads)
+            linear *= np.float32(weight)
+            total = linear if total is None else np.add(total, linear, out=total)
+    if total is None:
+        return held[0]
+    color.apply(back, total, threads)
     return total
 
 
-def shown(project: Project, cut: Cut, working: list[tuple[np.ndarray, float]], threads: int | None = None) -> np.ndarray:
-    """A layer's frame as shown, from its source frames in the working space with their
-    weights: blended, rotated as the file says, through the layer's grade. Renders, checks
-    and the preview all come through here."""
+def lit(project: Project, frame: np.ndarray, stops: float, threads: int | None = None) -> np.ndarray:
+    """A working-space frame with its light raised by `stops`: a style's exposure track."""
+    if stops == 0:
+        return frame
+    to_linear, back = _linear(project)
+    linear = np.ascontiguousarray(frame.copy())
+    color.apply(to_linear, linear, threads)
+    linear *= np.float32(2 ** stops)
+    color.apply(back, linear, threads)
+    return linear
+
+
+class Picture(NamedTuple):
+    """A footage layer's frame as shown, in the working space, and the mattes found in it
+    that the layer's masks cut it by."""
+
+    frame: np.ndarray
+    mattes: dict[str, np.ndarray]
+
+
+def shown(project: Project, cut: Cut, index: int, sources: Iterable[tuple[np.ndarray, float]],
+          threads: int | None = None) -> Picture:
+    """A layer's picture on comp frame `index`, from its source frames in the working space
+    with their weights (`cut.samples`): blended, or with flow the frames made between them,
+    rotated as the file says, the mattes it needs found, and through the layer's grade.
+    Renders, checks and the preview all come through here."""
+    if cut.retime == "flow":
+        sources = flow.tweened(cut, index, (frame for frame, _ in sources))
     # oriented first, so a grade's windows sit in the frame as shown (the operations are
     # per pixel and do not care)
-    shown_frame = np.ascontiguousarray(oriented(blended(project, working), cut.record.probe.video.rotation))
-    return grade.apply(project, cut.layer.grade, shown_frame, threads)
+    frame = np.ascontiguousarray(oriented(blended(project, sources, threads), cut.record.probe.video.rotation))
+    found = mattes.found(project, mattes.shapes(project, cut.layer), frame, threads)
+    return Picture(grade.apply(project, cut.layer.grade, frame, threads, found), found)
 
 
 def _all_overlays(resolved: Resolved, prefix: str = "") -> list[tuple[str, Overlay, tuple[int, int]]]:
@@ -163,6 +198,15 @@ def page_layer(project: Project, overlay: Overlay, shots: Shots, comp: tuple[int
     return np.ascontiguousarray(total, dtype=np.float32), np.ascontiguousarray(cover, dtype=np.float32)
 
 
+class Laid(NamedTuple):
+    """A layer placed on its comp's canvas: premultiplied in the working space, with its
+    coverage, and how it meets what is under it (over it, or `add`)."""
+
+    colour: np.ndarray
+    alpha: np.ndarray | float
+    blend: str | None = None
+
+
 def finish(project: Project, resolved: Resolved, index: int, footage: dict[str, tuple], captures: dict[str, Shots],
            threads: int | None = None, alpha: bool = False) -> np.ndarray:
     """Comp frame `index` from its footage layers (placed, premultiplied, in the working
@@ -176,14 +220,17 @@ def finish(project: Project, resolved: Resolved, index: int, footage: dict[str, 
     layers = []
     for layer in resolved.comp.layers:
         if layer.id in footage:
-            layers.append(footage[layer.id])
+            placed = footage[layer.id]
         elif layer.id in nests:
-            layers.append(_nested(project, nests[layer.id], index, comp, captures, threads, f"{layer.id}/"))
+            placed = _nested(project, nests[layer.id], index, comp, captures, threads, f"{layer.id}/")
         elif layer.id in captures and not overlays[layer.id].top:
-            layers.append(page_layer(project, overlays[layer.id], captures[layer.id], comp, threads, inline=True))
+            placed = page_layer(project, overlays[layer.id], captures[layer.id], comp, threads, inline=True)
+        else:
+            continue
+        layers.append(Laid(*placed, layer.blend))
     view = color.view_processor(settings.config, settings.working, settings.display, settings.view)
     if not alpha:
-        frame = composite(layers, comp)
+        frame = composite(layers, comp, project, threads)
         color.apply(view, frame, threads)
         for overlay in resolved.overlays:
             if overlay.top and overlay.layer.id in captures:
@@ -195,7 +242,7 @@ def finish(project: Project, resolved: Resolved, index: int, footage: dict[str, 
     # With alpha: the output view on straight colour (a colour transform of premultiplied
     # values is wrong wherever the coverage is partial), and the top graphics composited
     # over it straight, as image tools composite two straight layers.
-    premultiplied, cover = composite_alpha(layers, comp)
+    premultiplied, cover = composite_alpha(layers, comp, project, threads)
     frame = np.ascontiguousarray(np.divide(premultiplied, cover, out=np.zeros_like(premultiplied), where=cover > 0))
     color.apply(view, frame, threads)
     for overlay in resolved.overlays:
@@ -208,19 +255,21 @@ def finish(project: Project, resolved: Resolved, index: int, footage: dict[str, 
     return np.ascontiguousarray(np.concatenate([frame, cover], axis=2), dtype=np.float32)
 
 
-def layer_frame(project: Project, cut: Cut, index: int, threads: int | None = None) -> np.ndarray:
-    """A footage layer's frame as shown on comp frame `index`, in the working space, before
+def layer_frame(project: Project, cut: Cut, index: int, threads: int | None = None) -> Picture:
+    """A footage layer's picture as shown on comp frame `index`, in the working space, before
     it is placed: its source frames read one at a time (no streaming decode), through the
     input transform, and `shown`."""
     from .still import open_clip
 
     clip = open_clip(project, cut.record)
-    working = []
-    for source, weight in cut.samples(index):
-        decoded = clip.read(source)
-        color.apply(clip.into, decoded, threads)
-        working.append((decoded, weight))
-    return shown(project, cut, working, threads)
+
+    def sources() -> Iterator[tuple[np.ndarray, float]]:
+        for source, weight in cut.samples(index):
+            decoded = clip.read(source)
+            color.apply(clip.into, decoded, threads)
+            yield decoded, weight
+
+    return shown(project, cut, index, sources(), threads)
 
 
 def footage_at(project: Project, resolved: Resolved, index: int, threads: int | None = None) -> dict[str, tuple]:
@@ -243,12 +292,15 @@ def working_frame(project: Project, resolved: Resolved, index: int, captures: di
     layers = []
     for layer in resolved.comp.layers:
         if layer.id in footage:
-            layers.append(footage[layer.id])
+            placed = footage[layer.id]
         elif layer.id in nests:
-            layers.append(_nested(project, nests[layer.id], index, size, captures, threads, f"{prefix}{layer.id}/"))
+            placed = _nested(project, nests[layer.id], index, size, captures, threads, f"{prefix}{layer.id}/")
         elif prefix + layer.id in captures:
-            layers.append(page_layer(project, overlays[layer.id], captures[prefix + layer.id], size, threads, inline=True))
-    return composite_alpha(layers, size)
+            placed = page_layer(project, overlays[layer.id], captures[prefix + layer.id], size, threads, inline=True)
+        else:
+            continue
+        layers.append(Laid(*placed, layer.blend))
+    return composite_alpha(layers, size, project, threads)
 
 
 def _nested(project: Project, nest: Nest, index: int, comp: tuple[int, int], captures: dict[str, Shots],
@@ -258,18 +310,20 @@ def _nested(project: Project, nest: Nest, index: int, comp: tuple[int, int], cap
     assert not nest.resolved.comp.effects, (
         f"precomp {nest.layer.comp} has picture effects, which are applied to a comp's own render only so far")
     premultiplied, cover = working_frame(project, nest.resolved, nest.frame(index), captures, threads, prefix)
+    return placed_nest(project, nest, index, premultiplied, cover, comp, threads=threads)
+
+
+def placed_nest(project: Project, nest: Nest, index: int, premultiplied: np.ndarray, cover: np.ndarray,
+                canvas: tuple[int, int], factor: tuple[float, float] = (1.0, 1.0),
+                threads: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+    """A precomp's frame placed on the canvas by its layer's transform, styles, motion blur and
+    masks, premultiplied, with its alpha; `factor` scales it on the canvas (the editor's preview)."""
     straight = np.ascontiguousarray(np.divide(premultiplied, cover, out=np.zeros_like(premultiplied), where=cover > 0))
-    mask = cover if not nest.layer.masks else cover * mask_alpha(nest.layer.masks, tuple(nest.resolved.comp.size))
-    position, scale, opacity, anchor, rotation = transform_at(nest.placement, nest.comp_rate, index)
-    placed, alpha = place(straight, comp, position=position, anchor=anchor, scale=scale, rotation=rotation, mask=mask)
-    return placed * np.float32(opacity), alpha * np.float32(opacity)
-
-
-def frames(project: Project, resolved: Resolved, threads: int | None = None) -> Iterator[np.ndarray]:
-    """Every frame of the comp as display-encoded float R'G'B', in order, one at a time."""
-    with overlay_pages(project, resolved) as pages:
-        for index, raws in enumerate(raw_layers(project, resolved)):
-            yield compose(project, resolved, index, raws, captured(resolved, index, pages), threads)
+    mask = cover
+    if nest.layer.masks:
+        found = mattes.found(project, mattes.shapes(project, nest.layer), premultiplied, threads)
+        mask = cover * mask_alpha(nest.layer.masks, cover.shape[1::-1], found)
+    return _over_shutter(project, nest, index, straight, mask, canvas, factor, threads)
 
 
 def transform_at(placement: Placement | None, rate, index: int) -> tuple:
@@ -288,20 +342,20 @@ def transform_ticks(placement: Placement, ticks: int) -> tuple:
 
 
 def _corners(placement: Placement, ticks: int, layer: tuple[int, int], canvas: tuple[int, int],
-             factor: float) -> np.ndarray:
+             factor: tuple[float, float]) -> np.ndarray:
     """The layer frame's four corners on the canvas at `ticks`, in canvas pixels."""
     position, scale, _, anchor, rotation = transform_ticks(placement, ticks)
     turn = math.radians(rotation)
     cos, sin = math.cos(turn), math.sin(turn)
     out = []
     for lx, ly in ((0, 0), (layer[0], 0), (layer[0], layer[1]), (0, layer[1])):
-        dx, dy = (lx - anchor[0] * layer[0]) * scale[0] * factor, (ly - anchor[1] * layer[1]) * scale[1] * factor
+        dx, dy = (lx - anchor[0] * layer[0]) * scale[0] * factor[0], (ly - anchor[1] * layer[1]) * scale[1] * factor[1]
         out.append((position[0] * canvas[0] + cos * dx - sin * dy, position[1] * canvas[1] + sin * dx + cos * dy))
     return np.array(out)
 
 
-def shutter_times(cut: Cut | Overlay, index: int, layer: tuple[int, int], canvas: tuple[int, int],
-                  factor: float = 1.0, at_least: int = 1) -> list[int]:
+def shutter_times(cut: Cut | Overlay | Nest, index: int, layer: tuple[int, int], canvas: tuple[int, int],
+                  factor: tuple[float, float] = (1.0, 1.0), at_least: int = 1) -> list[int]:
     """The times (ticks) a layer is placed at for comp frame `index`: its own time without
     motion blur, else spread over the shutter `[t, t + shutter]` (06-editing.md) at the
     middles of equal parts, one part for every pixel its corners travel on the canvas, so
@@ -329,75 +383,106 @@ def shutter_times(cut: Cut | Overlay, index: int, layer: tuple[int, int], canvas
 
 
 def placed_layer(project: Project, cut: Cut, index: int, frame: np.ndarray, canvas: tuple[int, int],
-                 factor: float = 1.0, threads: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+                 factor: tuple[float, float] = (1.0, 1.0), threads: int | None = None,
+                 found: dict[str, np.ndarray] | None = None) -> tuple[np.ndarray, np.ndarray]:
     """A layer's frame (working space, as shown) placed on the canvas by its transform,
     premultiplied, with its alpha (its own opacity included, a transition's not). With
     motion blur, placed at every `shutter_times` and averaged in linear light, weighted by
     coverage: the mean of the premultiplied linear samples over the mean coverage, back in
-    the working space. `factor` scales the layer on the canvas (the editor's preview)."""
-    layer = (frame.shape[1], frame.shape[0])
-    mask = mask_alpha(cut.layer.masks, layer) if cut.layer.masks else None
-    times = shutter_times(cut, index, layer, canvas, factor)
-    if cut.placement is None:
-        samples = [((0.5, 0.5), (1.0, 1.0), 1.0, (0.5, 0.5), 0.0)]
+    the working space. A style's exposure is the frame's own, one value over its shutter.
+    `factor` scales the layer on the canvas (the editor's preview); `found` holds the
+    mattes its masks name."""
+    mask = mask_alpha(cut.layer.masks, (frame.shape[1], frame.shape[0]), found) if cut.layer.masks else None
+    return _over_shutter(project, cut, index, frame, mask, canvas, factor, threads)
+
+
+def _over_shutter(project: Project, item: Cut | Nest, index: int, frame: np.ndarray, mask: np.ndarray | None,
+                  canvas: tuple[int, int], factor: tuple[float, float], threads: int | None) -> tuple[np.ndarray, np.ndarray]:
+    """A frame of a footage or a precomp layer, cut by `mask`, placed as `placed_layer` says."""
+    mirror = False
+    if item.placement is not None:
+        mirror = item.placement.mirror
+        frame = lit(project, frame, item.placement.exposure_at(index * ticks_per_frame(item.comp_rate)), threads)
+    if item.placement is None:
+        samples = [IDENTITY]
     else:
-        samples = [transform_ticks(cut.placement, ticks) for ticks in times]
+        samples = [transform_ticks(item.placement, ticks)
+                   for ticks in shutter_times(item, index, (frame.shape[1], frame.shape[0]), canvas, factor)]
     if len(samples) == 1:
         position, scale, opacity, anchor, rotation = samples[0]
-        placed, alpha = place(frame, canvas, position=position, anchor=anchor, scale=(scale[0] * factor, scale[1] * factor),
-                              rotation=rotation, mask=mask)
+        placed, alpha = place(frame, canvas, position=position, anchor=anchor, scale=(scale[0] * factor[0], scale[1] * factor[1]),
+                              rotation=rotation, mask=mask, mirror=mirror)
         return placed * np.float32(opacity), alpha * np.float32(opacity)
     settings = project.file.color
     linear = np.ascontiguousarray(frame.copy())
     color.apply(color.cpu_processor(settings.config, settings.working, settings.linear), linear, threads)
-    total = cover = None
-    for position, scale, opacity, anchor, rotation in samples:
-        placed, alpha = place(linear, canvas, position=position, anchor=anchor,
-                              scale=(scale[0] * factor, scale[1] * factor), rotation=rotation, mask=mask)
-        placed, alpha = placed * np.float32(opacity), alpha * np.float32(opacity)
-        total = placed if total is None else total + placed
-        cover = alpha if cover is None else cover + alpha
-    total /= np.float32(len(samples))
-    cover /= np.float32(len(samples))
+    total, cover = place_mean(linear, canvas, [(position, (scale[0] * factor[0], scale[1] * factor[1]), opacity, anchor, rotation)
+                                               for position, scale, opacity, anchor, rotation in samples],
+                              mask=mask, mirror=mirror)
     straight = np.ascontiguousarray(np.divide(total, cover, out=np.zeros_like(total), where=cover > 0))
     color.apply(color.cpu_processor(settings.config, settings.linear, settings.working), straight, threads)
     return np.ascontiguousarray(straight * cover, dtype=np.float32), cover
 
 
-def in_comp(project: Project, cut: Cut, index: int, working: np.ndarray,
+def in_comp(project: Project, cut: Cut, index: int, picture: Picture,
             comp: tuple[int, int]) -> tuple[np.ndarray, np.ndarray | float]:
-    """A layer's working-space frame (as shown, after rotation) placed in the comp: by its
+    """A layer's picture (as shown, after rotation) placed in the comp: by its
     transform at comp frame `index` (over its shutter, with motion blur), or at its own size
     in the middle when it has none, cut by its masks. Returns it premultiplied by its alpha
     (opacity and transitions included) and that alpha."""
+    working, found = picture
     height, width, _ = working.shape
     faded = cut.opacity_at(index)
     if cut.placement is None and (width, height) == comp and not cut.layer.masks:
         return (working, 1.0) if faded == 1.0 else (working * np.float32(faded), faded)
-    placed, alpha = placed_layer(project, cut, index, working, comp)
+    placed, alpha = placed_layer(project, cut, index, working, comp, found=found)
     return placed * np.float32(faded), alpha * np.float32(faded)
 
 
-def composite(layers: list[tuple[np.ndarray, np.ndarray | float]], comp: tuple[int, int]) -> np.ndarray:
-    """Premultiplied layers, bottom first, each over what is below it, on black, in the
-    working space (DaVinci Intermediate by default, where Resolve composites; 04-color.md)."""
-    return composite_alpha(layers, comp)[0]
+def composite(layers: list[tuple], comp: tuple[int, int], project: Project | None = None,
+              threads: int | None = None) -> np.ndarray:
+    """Premultiplied layers (`Laid`), bottom first, each over what is below it, on black, in
+    the working space (DaVinci Intermediate by default, where Resolve composites; 04-color.md)."""
+    return composite_alpha(layers, comp, project, threads)[0]
 
 
-def composite_alpha(layers: list[tuple[np.ndarray, np.ndarray | float]],
-                    comp: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
+def composite_alpha(layers: list[tuple], comp: tuple[int, int], project: Project | None = None,
+                    threads: int | None = None) -> tuple[np.ndarray, np.ndarray]:
     """`composite`, and the coverage of the result (HxWx1): over transparent rather than
-    black, which is the same colour premultiplied."""
+    black, which is the same colour premultiplied. An added layer needs `project`, whose
+    working space it is added in the linear light of."""
     width, height = comp
     canvas = np.zeros((height, width, 3), np.float32)
     cover = np.zeros((height, width, 1), np.float32)
-    for premultiplied, alpha in layers:
-        if isinstance(alpha, float) and alpha == 1.0:
+    for premultiplied, alpha, blend in (Laid(*layer) for layer in layers):
+        if blend == "add":
+            canvas, cover = _added(project, canvas, cover, premultiplied, alpha, threads)
+        elif isinstance(alpha, float) and alpha == 1.0:
             canvas, cover = premultiplied.copy(), np.ones_like(cover)
         else:
             canvas = premultiplied + canvas * (1 - alpha)
             cover = alpha + cover * (1 - alpha)
     return np.ascontiguousarray(canvas, dtype=np.float32), np.ascontiguousarray(cover, dtype=np.float32)
+
+
+def _added(project: Project, canvas: np.ndarray, cover: np.ndarray, colour: np.ndarray, alpha: np.ndarray | float,
+           threads: int | None) -> tuple[np.ndarray, np.ndarray]:
+    """A layer's light added to what is under it, as two exposures of one frame add: each
+    one's linear light by its coverage, and the coverage of both, at most whole (the sum
+    CSS's `plus-lighter` takes, in linear light rather than on codes)."""
+    to_linear, back = _linear(project)
+
+    def light(premultiplied: np.ndarray, by: np.ndarray) -> np.ndarray:
+        straight = np.ascontiguousarray(np.divide(premultiplied, by, out=np.zeros_like(premultiplied), where=by > 0))
+        color.apply(to_linear, straight, threads)
+        return straight * by
+
+    alpha = np.broadcast_to(np.float32(alpha), cover.shape)
+    total = light(canvas, cover) + light(colour, alpha)
+    both = np.minimum(cover + alpha, 1)
+    straight = np.ascontiguousarray(np.divide(total, both, out=np.zeros_like(total), where=both > 0), dtype=np.float32)
+    color.apply(back, straight, threads)
+    return straight * both, both
 
 
 def raw_layers(project: Project, resolved: Resolved) -> Iterator[list[tuple[Cut, list[tuple[bytes, float]]]]]:
@@ -428,13 +513,15 @@ def compose(project: Project, resolved: Resolved, index: int, raws: list[tuple[C
     for cut, sources in raws:
         video = cut.record.probe.video
         into = color.input_processor(settings, cut.record.color.space)
-        working = []
-        for data, weight in sources:
-            decoded = frame_rgb(data, video.size, pix_fmt=video.pix_fmt, chroma_location=video.chroma_location,
-                                matrix=cut.record.color.matrix, range_=cut.record.color.range)
-            color.apply(into, decoded, threads)
-            working.append((decoded, weight))
-        footage[cut.layer.id] = in_comp(project, cut, index, shown(project, cut, working, threads), comp)
+
+        def working(cut=cut, sources=sources, video=video, into=into) -> Iterator[tuple[np.ndarray, float]]:
+            for data, weight in sources:
+                decoded = frame_rgb(data, video.size, pix_fmt=video.pix_fmt, chroma_location=video.chroma_location,
+                                    matrix=cut.record.color.matrix, range_=cut.record.color.range)
+                color.apply(into, decoded, threads)
+                yield decoded, weight
+
+        footage[cut.layer.id] = in_comp(project, cut, index, shown(project, cut, index, working(), threads), comp)
     return finish(project, resolved, index, footage, captures, threads, alpha)
 
 
@@ -480,7 +567,7 @@ def finished(project: Project, resolved: Resolved, index: int, pages: dict, thre
 
 def frame_at(project: Project, resolved: Resolved, index: int, threads: int | None = None,
              pages: dict | None = None, alpha: bool = False) -> np.ndarray:
-    """Comp frame `index` alone, as `frames` renders it (for checks that sample a render);
+    """Comp frame `index` alone, as a render makes it (for checks that sample a render);
     `pages` are the overlay pages when the caller keeps them open across frames."""
     if pages is not None:
         return finished(project, resolved, index, pages, threads, alpha)

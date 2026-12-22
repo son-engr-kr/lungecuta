@@ -222,8 +222,10 @@ def _sample(project: Project, resolved, file: Path, video: dict, preset, across:
                 cuts.append({"frame": index, "rmse": round(rmse, 3), "across_the_cut": None, "ok": True})
                 continue
             to_other = float(np.sqrt(np.mean(((frame - references[other][0]) * 1023) ** 2)))
+            # both sides showing the same thing (black before a matte finds anyone) cannot be told apart
+            same = np.array_equal(reference, references[other][0])
             cuts.append({"frame": index, "rmse": round(rmse, 3), "across_the_cut": other,
-                         "rmse_to_it": round(to_other, 3), "ok": rmse < to_other})
+                         "rmse_to_it": round(to_other, 3), "ok": same or rmse < to_other})
         return totals, cuts, alpha_error
 
     jobs = ((run, {index: captured(resolved, index, pages) for index in run}) for run in _runs(sorted(across)))

@@ -413,6 +413,22 @@ def video_md5(file) -> str:
                            "-"], capture_output=True, check=True, text=True).stdout.strip()
 
 
+def test_a_clip_decided_otherwise_is_rendered_again(cut_project):
+    """The clip's file is the same and so is the comp: its record says its codes are full range now."""
+    run = lambda *args: json.loads(CliRunner().invoke(main, [*args, "--project", str(cut_project)]).output)
+    file = run("render", "main", "--preset", "web-h264")["file"]
+    before = video_md5(file)
+    record = cut_project / "media" / "C0001.json"
+    data = json.loads(record.read_text())
+    data["color"]["range"] = "full"
+    record.write_text(json.dumps(data))
+    (render,) = run("status")["renders"]
+    assert not render["current"] and render["why_not"] == [
+        "what C0001's record decides changed (its colour, its rates or how it is decoded)"]
+    assert "picture" not in run("render", "main", "--preset", "web-h264") and video_md5(file) != before
+    assert run("status")["renders"][0]["current"]
+
+
 def test_a_change_to_the_sound_alone_keeps_the_rendered_picture(cut_project, tmp_path):
     run = lambda *args: CliRunner().invoke(main, ["render", "main", "--preset", "web-h264", *args,
                                                   "--project", str(cut_project)])

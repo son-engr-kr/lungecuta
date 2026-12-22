@@ -164,6 +164,11 @@ size, so a layer without a transform covers the comp as it always did, code for 
   browser from its own pixels at the size it is seen.
 - FCPXML does not carry a graphics layer's transform, masks or motion blur yet, and
   refuses one that has them.
+- **Added light**: with `blend: "add"` the page's light is added to what is under it
+  ([06-editing.md](06-editing.md#added-light)). It then takes its place in the stack as
+  footage does, wherever it stands, and is not drawn live in the editor (*proposed*). This is
+  the opaque-on-black route named above for flashes, glows and leaks: black adds nothing, and
+  faint light keeps finer steps than half-transparent pixels would hold.
 
 ## Captures
 
@@ -214,6 +219,21 @@ each word through its own `--in`, read with `calc()`; CSS transitions and animat
 on the clock and are refused at capture. Before the page says it is ready, every line is
 laid out once, unseen, so each font a line uses has loaded before the first frame. Being a
 graphics layer, captions take a transform, masks and motion blur like any other.
+
+## Pages the techniques write
+
+Two pages ship for the techniques ([11-craft.md](11-craft.md#techniques)) in
+`src/lungecuta/data/pages/`. A technique writes the page into the project's `graphics/` the
+first time it is used there, and the copy is the project's own from then on: change it, and
+every layer that shows it follows.
+
+- `words.html`: words that come in piece by piece (`by`: word, letter or line) at `times`,
+  each by one of six motions (rise, slam, drop, blur, fade, type), sized to fit a part of the
+  frame (`fit`), and leaving over the last `leave` seconds. `css` is laid over a plain look, so
+  the look is the person's to give. Used by `kinetic-title`, `text-behind-person` and
+  `freeze-cutout`.
+- `light-leak.html`: soft coloured light travelling across black, drawn from a `seed`, for a
+  layer with `blend: "add"`. Used by `light-leak`.
 
 ## Photos
 

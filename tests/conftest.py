@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -39,3 +40,16 @@ def cut_project(tmp_path):
     from clips import cut_project as make
 
     return make(tmp_path)
+
+
+@pytest.fixture(scope="session")
+def stage_built(tmp_path_factory):
+    from stage import build
+
+    return build(tmp_path_factory.mktemp("stage"))
+
+
+@pytest.fixture
+def stage(stage_built, tmp_path):
+    """The project of tests/stage.py, one of the test's own."""
+    return shutil.copytree(stage_built, tmp_path / "edit.lungecuta")

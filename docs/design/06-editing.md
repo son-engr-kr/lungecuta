@@ -15,6 +15,16 @@ Which fields each operation changes follows After Effects
 `start` and carries its keyframes; a trim changes `in` or `out` and a slip changes the
 source offset, and both leave keyframes where they are in the comp.
 
+A placed shot begins at its own `start`, and its layer time never goes under zero. So an edit
+that shows more of a shot's beginning (`trim --in` to an earlier place, or a `roll` or a `slide`
+that moves the cut before it earlier) moves the `start` back, takes the source start back by the
+source shown in between, and counts every time written in the layer (its out point, keys,
+styles, fades) from the new start, so that everything in the shot stays where it was in the
+comp. Until 2026-12-22 those edits were refused on every shot `place` had made. A shot with no
+earlier source to show is refused, and so are a graphics layer and a precomp, whose content
+begins with them (*proposed*). A layer that starts on a `bar:` and is moved by frames is written
+in beats, since a bar has no fractions.
+
 A span an edit writes keeps the unit it was written in when that unit holds the new
 length exactly, and otherwise takes the unit of the time the edit was given in: a cut on a
 beat of a clip whose length `place` wrote in frames is written in beats. A split's copy is
@@ -24,7 +34,7 @@ on the comp from a source in point (`--source`, its first frame by default) for 
 so a layer from `0s` to `b:4` ends on the frame `b:4` lands on) or as long as it lasts up
 to the comp's last frame, so one
 `place` per shot builds a cut (`graphic` puts a page from `graphics/` on top the same way,
-at a position for a length, with its params); it scales footage of another size to fit the comp, all of
+at a position for a length, with its params, which `params` changes one by one); it scales footage of another size to fit the comp, all of
 it seen, as Resolve does by default (`--size fill` crops to fill it, `own` leaves it at
 its own size), writing the scale out. When no unit holds a footage layer's new in or out
 point exactly (a beat cut on a layer that starts at 0 s, before the first beat), it is
@@ -32,6 +42,20 @@ written in whole frames to the frame the time lands on, the frame the cut shows 
 way; a style's anchor there is written in seconds, to 10 microseconds. A footage layer's
 `source_start` may be negative, the media starting after its layer time 0 (a split's
 part slipped back), as long as every frame it shows is in the clip.
+
+A layer that starts on a beat starts between frames, so no whole number of frames spans from
+its start to a frame. A cut, a key or a move that puts something on a frame of such a layer is
+written in beats when a beat literal holds the place, and else in the last step of 10
+microseconds that lands on that frame. A time of the clip written in seconds is the nearest step
+that shows the same frame of it, since a frame's own time mostly has no five places and a step
+before it is the frame before (`source_seconds` in `src/lungecuta/ops/edit.py`). *(proposed;
+until 2026-12-22 `split SHOT --at f:30` on such a shot was refused, and in a comp with no beat
+grid keys, speeds and moves by frames were too)*
+
+A split leaves a cut that nobody sees. The first part keeps the fade in of its sound and the
+transition it comes in by, the second takes the fade out and the one it leaves by, and a split
+inside a transition is refused with the frames either side of it, since neither part would have
+it whole (*proposed*).
 
 Written so far (`src/lungecuta/ops/`, one module an area, and `lungecuta op OP COMP ...`): move, trim, slip, roll, ripple
 delete, split and snap to beats. Amounts are signed spans (`f:-3`, `-0.5s`, `b:1`,
@@ -48,8 +72,10 @@ A slide moves a footage layer as a whole between its neighbours, the layer that 
 where it began ending later or earlier with it and the one that began where it ended
 beginning with it, all by one amount in ticks counted from its in point, so the cuts stay
 shared; a neighbour whose in point would go before its own start (where its layer time
-begins) is refused rather than slipped. *(proposed: the absent-field unit and the
-ripple's exception for the grid's music)*
+begins) is refused rather than slipped. A slip is in frames of the clip or in seconds,
+whichever of the two the source start is written in, and on a time-remapped layer it moves the
+source time of every key. *(proposed: the absent-field unit and the ripple's exception for the
+grid's music)*
 
 Properties have their own operations. `key` sets a key of `position`, `scale`, `opacity`
 or `remap` at a comp position, replacing one at that time or adding one (the first key
@@ -61,9 +87,27 @@ deletes one; the last transform key leaves its value as the constant, and a rema
 two. `set` sets a constant where there are no keys. `remap` enables time remapping as
 After Effects does, keys at the in and out points holding the source shown there, the
 values written in seconds to five places and every frame of the layer checked to show
-what it showed before (or nothing is written). `grade` replaces a layer's grade after
-building it; `cut` places a list of shots, each as `place` does, in one edit, written once or not at all; `speed` plays a range at one speed ([Speed](#speed)); `style` and `unstyle` place and take off a style instance
-([03-project-format.md](03-project-format.md#m2s-part-of-styles)).
+what it showed before, in a blend with shares within a hundredth (or nothing is written). Past
+its in and out points a remapped layer holds a frame, which is where a dissolve shows it, so a
+layer with a dissolve is refused, with what to do: take the dissolve off, remap, and put it on
+again. `hit` slips a footage layer so that a moment of its clip is what the comp shows at a
+position, its in and out points staying: the way to put a landing or a glance on a beat.
+`duplicate` copies a layer with its fades from and to black, and without its own sound unless
+`--sound` asks for it with its gain, pan and fades; `stack` moves a layer in the stack, `delete`
+takes one out and leaves its place empty, and `isolate` sets the part between two positions apart
+as a layer of its own. `effect` and `uneffect` put a picture effect on the comp and take it off;
+one that no frame can be made with is refused before it is written. `grade` replaces a layer's
+grade after building it.
+
+`cut` places a list of shots, each as `place` does, in one edit, written once or not at all.
+`batch` runs a list of operations on one comp as one edit, each seeing what the one before it
+left: the comp is written once, with the styles and pages its steps made, or none of it is. A
+step's `as` names the layer it made, and `$name` stands for that layer where a later step names
+one, and among a technique's `params`; anywhere else a dollar sign is a dollar sign. `technique`
+puts a technique on, as such a batch ([11-craft.md](11-craft.md#techniques)). `speed` plays a
+range at one speed ([Speed](#speed)). `style` and `unstyle` place and take off a style instance
+([03-project-format.md](03-project-format.md#m2s-part-of-styles)); a style placed where it is
+already takes its own place, and so does the same technique with other values (*proposed*).
 
 ### What the agent sees of the editor
 
@@ -132,7 +176,9 @@ in After Effects (*proposed*: a speed change does not ripple the comp). A layer 
 remapped is remapped first. A range is taken inside the layer's in and out points. A
 new key may not fall inside an eased segment, since a named ease cannot be split into
 two that keep its shape; the range must start and end on that segment's keys, or the
-ease come off first. The source check refuses a speed that runs out of footage. Linear
+ease come off first. A speed of 0 begins on the range's first frame and holds what the comp shows
+there: at the beat itself, which falls between frames, the source is still on the frame before
+(*proposed*). The source check refuses a speed that runs out of footage. Linear
 and eased segments drawn in the speed graph are not written yet
 (`src/lungecuta/ops/properties.py`, `tests/test_speed.py`).
 
@@ -146,23 +192,37 @@ When the source time falls between two frames, the layer's `retime` setting deci
 [03-project-format.md](03-project-format.md#from-time-to-frames-and-samples); `nearest`
 rounds to the closest frame; `blend` mixes the two neighbours by their distance, in
 linear light (the working space's `linear` colour space), since frame interpolation
-averages there (04-color.md); the FCPXML export writes them as `floor`,
-`nearest-neighbor` and `frame-blending`; `flow` is not written yet):
+averages there (04-color.md); `flow` makes a frame between them; the FCPXML export writes
+them as `floor`, `nearest-neighbor`, `frame-blending` and `optical-flow`):
 
 | mode | method | use |
 | --- | --- | --- |
 | `nearest` | the nearest frame | stutter effects, the fastest preview |
-| `blend` | linear mix of the two neighbours | cheap preview |
-| `flow` | RIFE frame interpolation (PyTorch on MPS) | final-quality slow motion |
+| `blend` | linear mix of the two neighbours | slight slowing, a dreamy look |
+| `flow` | macOS's frame-rate conversion (VideoToolbox, macOS 15.4) | slow motion that looks shot so |
 
-RIFE was trained on display-referred video, while the time sample here comes after the
-clip grade, in the working space. So flow is estimated on a display-rendered copy of the
-two neighbours and the resulting warp is applied to the linear working-space data.
+`flow` is macOS's own, not the RIFE network first planned here (D18): it needs no weights,
+takes half floats of any range, so the working space's codes go in and come out without a
+display-rendered copy, and makes a 960x400 frame in about 40 ms (`src/lungecuta/flow.py`). The
+two neighbours are submitted as unrelated frames and with their mean taken off, which is put back
+after: given as they are, macOS on a busy GPU now and then made a frame too light or too dark as
+a whole, by what the frames before had left. So a frame depends on its two neighbours and the
+moment only, but for a few samples in a million that come out half a ten-bit code apart. Against
+frames of a film left out and made again it came nearer than `blend` by 0.5 to
+8.8 dB, on 75 of 84 frames; large close things crossing one another are where it fails, by
+tearing (`bench/RESULTS.md`, Frames made between two). It is still to be compared with
+Resolve's free-version Optical Flow (Enhanced Better) on the user's own ramps, fast motion
+with occlusion among them, before it is called final quality.
 
-`flow` has to earn its place: it is compared against Resolve's free-version Optical Flow
-(Enhanced Better) on the same ramps of the user's footage, side by side, before it is
-trusted. Fast motion with occlusion is where every interpolator fails, and the comparison
-set must contain it.
+### Held pictures
+
+`step` holds each picture for that many comp frames, as After Effects' posterize time does,
+while the layer's own movement goes on: 2 for the look of animation on twos, 3 for stop
+motion at 24 frames a second. The holds are counted from the layer's start whatever its
+in point, so splitting a layer leaves every picture as it was, and a layer that comes on
+partway into a hold shows that picture for the frames left of it (*proposed*). With the footage's own motion blur the
+shutter is degrees of the whole held time, which is what step printing looks like
+(*proposed*).
 
 ### Repeated images
 
@@ -209,9 +269,56 @@ a polyline whose segments are halved until there are at least as many as pixels 
 long. The samples are averaged in linear light, weighted by coverage, and brought back to
 the working space; renders, checks, stills of a comp and the editor's preview all place
 through the same function, the preview at its own scale. A render's cost grows with the
-travel: a layer moving 40 pixels during the shutter is placed 40 times. `lungecuta op set` and
+travel: a layer moving 40 pixels during the shutter is placed 40 times. One that only goes
+sideways, or only up or down, is the exception: a placement is linear in the weights of each
+axis, so the mean of all of them is one placement by the summed weights of the axis it moves
+along (`geometry.place_mean`), the same to 4e-7 and 23 to 36 times faster over 400 pixels
+(`bench/blur_cost.py`). A zoom and a turn have no such short cut, and a turn costs the most.
+`lungecuta op set` and
 `lungecuta op key` take `shutter`, the inspector has a row for it and the graph editor a curve,
-and FCPXML refuses it. Motion inside the footage (vector blur from flow) waits for M6.
+and FCPXML refuses it.
+
+A precomp takes a shutter too: its picture is averaged along the layer's own movement as a
+clip's is, by the same function. What moves inside it is its own layers' business.
+
+The movement inside the footage is averaged too when `motion_blur.footage` is true: over the
+shutter, every source frame it is open over by the time each is on screen, or `samples`
+moments spread over it, in linear light. With `retime: "flow"` those moments are made frames,
+and `samples` has to be given. This is the averaging named above as the quality option rather
+than the vector blur, whose cost it does not need for footage sped up, where the source has the
+frames; the vector blur of motion in footage at normal speed or slower still waits for M6.
+A render reads such a layer's clip once, holding at most 4 GiB of frames ahead (*proposed*).
+
+## Subject mattes
+
+A mask can be found in the picture (`src/lungecuta/mattes.py`): `person`, the people in a
+frame, or `subject`, whatever stands out from its background, by macOS's Vision framework
+(macOS 12 and 14). Each is found on every frame on its own, on the frame as it is shown and
+before its grade, then moved by `grow` and softened by `feather`, and combined with drawn
+masks by `mode`. It is used to put a title behind a person (the clip, the title, and the clip
+again cut to the person), to treat the background alone, and as a grade node's window.
+
+Vision's masks are not a rotoscope. On a plain figure clear of its background they are steady
+from frame to frame; in a dark or crowded picture parts come and go, and a covered face makes
+a person vanish (`bench/RESULTS.md`, Mattes). A technique that uses one says so and asks for
+every frame to be looked at. FCPXML refuses them, as it does all masks. *(proposed: found
+before the grade, frame by frame, with nothing carried from one frame to the next)*
+
+## Added light
+
+`blend: "add"` adds a layer's light to what is under it, in linear light: a light leak, a
+double exposure, a flash of another picture. Where the layer covers a part only, its light is
+added by that coverage, and the coverage of both is their sum, at most whole, as CSS's
+`plus-lighter` has it on codes (*proposed*). A graphics layer that is added takes its place in
+the stack as footage does, through the inverse of the output view, and the editor does not draw
+it live yet. Other blend modes wait for a need.
+
+## Mirrored edges
+
+`transform.edges: "mirror"` shows a layer's reflection beyond its frame, so that a whip, a
+shake or a turn never uncovers black, as the edge mirroring of a motion tile effect does. The
+layer then covers the whole comp. Under a rotation the seam may be up to a pixel off, since
+the turn is sampled after the reflection (*proposed*).
 
 ## Transitions
 

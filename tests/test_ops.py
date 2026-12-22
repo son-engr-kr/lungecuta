@@ -32,6 +32,135 @@ def test_a_trim_moves_one_point_and_leaves_the_start(cut_project):
         ops.trim(Project.load(cut_project), "main", "shot1", "in", "b:4")
 
 
+def shown(project):
+    """What each footage layer shows on every comp frame it is on: its source frames with their
+    weights, and where, how large, how clear and how turned it is placed."""
+    from lungecuta.comp import load_comp, resolve
+    from lungecuta.ticks import ticks_per_frame
+
+    resolved = resolve(Project.load(project), load_comp(Project.load(project), "main"))
+    tick = ticks_per_frame(resolved.rate)
+    return {cut.layer.id: {k: (cut.samples(k), None if cut.placement is None else (*cut.placement.at(k * tick), cut.placement.rotation_at(k * tick)))
+                           for k in range(cut.first, cut.end)} for cut in resolved.cuts}
+
+
+@pytest.mark.parametrize("by", ["f:-5", "b:-0.5", "-0.2s"])
+@pytest.mark.parametrize("start", ["b:4", "f:60", "bar:1"])
+@pytest.mark.parametrize("how", ["plain", "slow", "keys"])
+def test_an_in_point_goes_before_the_start_and_nothing_else_moves(cut_project, by, start, how):
+    """More of a shot's beginning is seen: what it showed stays on the frames it was on, with its
+    keys, styles and speed where they were, and the frames before those come before them."""
+    comp = comp_json()
+    shot = {"id": "shot2", "type": "footage", "media": "C0001", "start": start, "out": "b:3", "source_start": "f:12",
+            "markers": [{"t": "b:1", "name": "hit"}]}
+    if how == "slow":
+        shot |= {"time": {"speed": 0.3}, "source_start": "0.61s"}
+    if how == "keys":
+        shot |= {"transform": {"scale": {"keys": [{"t": "f:3", "v": 1.0}, {"t": "b:2", "v": 1.5, "ease": "out"}]}, "rotation": 4.0},
+                 "motion_blur": {"shutter_deg": {"keys": [{"t": "0.25s", "v": 90}, {"t": "b:1", "v": 180}]}}}
+    comp["layers"][2] = shot
+    put_comp(cut_project, comp)
+    before = shown(cut_project)
+    ops.trim(Project.load(cut_project), "main", "shot2", "in", by)
+    after, was = shown(cut_project)["shot2"], before["shot2"]
+    assert min(after) < min(was) and max(after) == max(was)
+    assert {k: after[k] for k in was} == was
+    first = [after[k][0][0][0] for k in range(min(after), min(was) + 1)]
+    assert first == sorted(first) and first[0] < first[-1], "the source runs on into what it showed"
+    layer = layers(cut_project)["shot2"]
+    assert "in" not in layer  # its start is where it is seen from
+    ops.trim(Project.load(cut_project), "main", "shot2", "in", by.replace("-", ""))  # and back
+    assert shown(cut_project) == before
+
+
+def test_an_in_point_goes_no_further_back_than_there_is_something_to_show(cut_project):
+    project = lambda: Project.load(cut_project)
+    with pytest.raises(AssertionError, match="before the first frame"):
+        ops.trim(project(), "main", "shot1", "in", "f:-3")  # it starts on its clip's frame 2
+    with pytest.raises(AssertionError, match="start 0.750 s before the comp does"):
+        ops.trim(project(), "main", "shot1", "in", "-1s")
+    with pytest.raises(AssertionError, match="music has 0.000 s of sound before its start"):
+        comp = comp_json()
+        comp["layers"][0]["start"] = "1s"
+        comp["layers"][1]["start"], comp["layers"][2]["start"] = "b:0", "b:4"
+        put_comp(cut_project, comp)
+        ops.trim(project(), "main", "music", "in", "-0.5s")
+    put_comp(cut_project, comp_json())
+    (cut_project / "graphics").mkdir(exist_ok=True)
+    (cut_project / "graphics" / "title.html").write_text("<script>window.ready = Promise.resolve(); window.renderAt = () => {}</script>")
+    ops.graphic(project(), "main", "graphics/title.html", "b:2", "b:2")
+    with pytest.raises(AssertionError, match="title has nothing before its start, where its page begins"):
+        ops.trim(project(), "main", "title", "in", "f:-5")
+
+
+def test_a_sound_begins_sooner_in_its_source(cut_project):
+    comp = comp_json()
+    comp["layers"].append({"id": "again", "type": "audio", "media": "track", "start": "b:6", "out": "0.8s", "source_start": "3s",
+                           "gain": {"keys": [{"t": "0s", "v": -6}, {"t": "0.4s", "v": 0}]}})
+    put_comp(cut_project, comp)
+    ops.trim(Project.load(cut_project), "main", "again", "in", "-0.25s")
+    again = layers(cut_project)["again"]
+    assert (again["source_start"], again["out"]) == ("2.75s", "1.05s") and "in" not in again
+    assert [key["t"] for key in again["gain"]["keys"]] == ["0.25s", "0.65s"]
+
+
+def test_a_layer_on_a_bar_is_moved_by_frames(cut_project):
+    comp = comp_json()
+    comp["layers"][2] |= {"start": "bar:1", "source_start": "f:10"}
+    put_comp(cut_project, comp)
+    ops.move(Project.load(cut_project), "main", "shot2", "b:4")
+    assert layers(cut_project)["shot2"]["start"] == "bar:2"  # a bar while it is on one
+    ops.move(Project.load(cut_project), "main", "shot2", "f:-3")
+    assert layers(cut_project)["shot2"]["start"].startswith("b:7+0.")
+
+
+def test_a_pages_params_are_changed_one_by_one(cut_project):
+    (cut_project / "graphics").mkdir(exist_ok=True)
+    (cut_project / "graphics" / "title.html").write_text("<script>window.ready = true; window.renderAt = () => {}</script>")
+    project = lambda: Project.load(cut_project)
+    ops.graphic(project(), "main", "graphics/title.html", "b:2", "b:2", {"text": "AGAIN", "css": "color: red", "fit": [0.9, 0.5]})
+    result = ops.params(project(), "main", "title", {"text": "NOW", "css": None, "by": "word"})
+    assert layers(cut_project)["title"]["params"] == {"text": "NOW", "fit": [0.9, 0.5], "by": "word"}
+    assert result["changes"] == ['title param text changed from "AGAIN" to "NOW"', 'title param css taken off (it was "color: red")',
+                                 'title param by set to "word"']
+    with pytest.raises(AssertionError, match="title has no param 'colour' to take off; it has by, fit, text"):
+        ops.params(project(), "main", "title", {"colour": None})
+    with pytest.raises(AssertionError, match="shot1 is a footage layer"):
+        ops.params(project(), "main", "shot1", {"text": "NOW"})
+    done = CliRunner().invoke(main, ["op", "params", "main", "title", "--params", '{"text": "THEN"}', "--project", str(cut_project)])
+    assert done.exit_code == 0 and layers(cut_project)["title"]["params"]["text"] == "THEN"
+
+
+def test_a_comp_ends_on_a_beat_that_falls_on_a_frame(cut_project):
+    """At 24 frames a second beat 8, at 4.25 s, is frame 102 exactly."""
+    from lungecuta.comp import load_comp, resolve
+
+    ops.new_comp(Project.load(cut_project), "short", size=(128, 72), rate="24", end="b:8", music="track")
+    assert resolve(Project.load(cut_project), load_comp(Project.load(cut_project), "short")).end == 102
+
+
+def test_a_comp_starts_at_a_bar_of_its_song(cut_project):
+    """The song's beats are half a second apart from 0.25 s, four to a bar: its bar 2 is at 4.25 s."""
+    from lungecuta.comp import load_comp, resolve
+
+    project = lambda: Project.load(cut_project)
+    result = ops.new_comp(project(), "late", size=(128, 72), rate="25", end="bar:2", music="track", music_from="bar:2")
+    assert result["changes"][0].endswith("with track as its music from 4.25s (the comp's bar:0 is its bar:2)")
+    made = json.loads((cut_project / "comps" / "late.json").read_text())
+    assert made["layers"][0]["source_start"] == "4.25s"
+    resolved = resolve(project(), load_comp(project(), "late"))
+    assert resolved.grid.times[0] == 0 and resolved.grid.downbeats[:2] == (0, 4)
+    assert resolved.end == 100, "two bars of two seconds at 25 frames a second"
+    between = ops.new_comp(project(), "between", size=(128, 72), rate="25", end="b:4", music="track", music_from="1.5s")
+    assert "the comp's bar:0 is its bar:1" in between["changes"][0]
+    assert resolve(project(), load_comp(project(), "between")).grid.times[0] == 705600000 // 4  # its first beat, at 1.75 s
+    for wrong, why in (("f:30", "a time in it, a beat or a bar"), ("bar:40", "outside|downbeat"), ("40s", "past its end")):
+        with pytest.raises(AssertionError, match=why):
+            ops.new_comp(project(), "wrong", size=(128, 72), rate="25", end="b:4", music="track", music_from=wrong)
+    with pytest.raises(AssertionError, match="there is none"):
+        ops.new_comp(project(), "wrong", size=(128, 72), rate="25", end="4s", music_from="1s")
+
+
 def test_a_slip_changes_the_source_in_its_own_unit(cut_project):
     ops.slip(Project.load(cut_project), "main", "shot1", "f:3")
     assert layers(cut_project)["shot1"]["source_start"] == "f:5"
@@ -46,6 +175,20 @@ def test_a_roll_moves_the_cut_between_two_layers(cut_project):
     found = layers(cut_project)
     assert found["shot1"]["out"] == "b:4.5" and found["shot2"]["in"] == "b:0.5"
     assert found["shot2"]["start"] == "b:4", "the start, and so the keys, stay"
+
+
+def test_a_cut_is_rolled_earlier_than_the_second_shot_started(cut_project):
+    comp = comp_json()
+    comp["layers"][2] |= {"source_start": "f:20", "out": "b:3"}
+    del comp["layers"][2]["time"]
+    put_comp(cut_project, comp)
+    before = shown(cut_project)
+    ops.roll(Project.load(cut_project), "main", "shot1", "shot2", "b:-1")
+    after = shown(cut_project)
+    assert max(after["shot1"]) + 1 == min(after["shot2"]) < min(before["shot2"])
+    assert {k: after["shot2"][k] for k in before["shot2"]} == before["shot2"]
+    found = layers(cut_project)
+    assert found["shot1"]["out"] == "b:3" and found["shot2"]["start"] == "b:3"
 
 
 def test_a_ripple_delete_closes_the_gap_and_leaves_the_music(cut_project):
@@ -267,8 +410,17 @@ def test_a_slide_moves_the_layer_and_its_neighbours_cuts(cut_project):
     cuts = {c.layer.id: c for c in resolve(project, load_comp(project, "main")).cuts}
     assert cuts["shot1"].end == cuts["shot2"].first and cuts["shot2"].end == cuts["shot3"].first
     assert len(result["changes"]) == 3
-    with pytest.raises(AssertionError, match="would move before its start"):
+    with pytest.raises(AssertionError, match="before the first frame"):  # shot3 is at its clip's beginning
         ops.slide(Project.load(cut_project), "main", "shot2", "b:-1")
+    comp = json.loads((cut_project / "comps" / "main.json").read_text())
+    comp["layers"][3]["source_start"] = "f:20"
+    put_comp(cut_project, comp)
+    was = shown(cut_project)["shot3"]
+    ops.slide(Project.load(cut_project), "main", "shot2", "b:-1")
+    after = layers(cut_project)
+    assert after["shot3"]["start"] == "b:6" and "in" not in after["shot3"]  # its start went with its in point
+    now = shown(cut_project)["shot3"]
+    assert {k: now[k] for k in was} == was and min(now) < min(was)
 
 
 def test_a_key_moves_in_time_with_its_value_and_ease(cut_project):
@@ -323,6 +475,116 @@ def test_a_beat_split_of_a_clip_from_the_comp_s_start_lands_on_its_frame(cut_pro
     ops.split(Project.load(cut_project), "main", "C0001", "b:4")
     assert layers(cut_project)["C0001"]["out"] == "f:68"  # 2.25 s at 29.97 lands on frame 68
     assert layers(cut_project)["C0001.2"]["in"] == "f:68"
+
+
+@pytest.mark.parametrize("at", ["f:9", "f:30", "f:67", "1.5s", "0.7s", "1.23457s"])
+def test_a_shot_that_starts_on_a_beat_splits_on_any_frame(cut_project, at):
+    # b:0 is 0.25 s, between two frames: no whole number of frames spans from it to a frame
+    from lungecuta.comp import load_comp, resolve
+    from lungecuta.literals import Field, parse_literal, resolve_position
+    from lungecuta.ticks import first_frame_at_or_after
+
+    project = Project.load(cut_project)
+    before = {c.layer.id: c for c in resolve(project, load_comp(project, "main")).cuts}["shot1"]
+    ops.split(project, "main", "shot1", at)
+    resolved = resolve(project, load_comp(project, "main"))
+    one, two = ({c.layer.id: c for c in resolved.cuts}[name] for name in ("shot1", "shot1.2"))
+    frame = first_frame_at_or_after(resolve_position(parse_literal(at, Field.POSITION), rate=resolved.rate, grid=resolved.grid), resolved.rate)
+    assert one.end == two.first == frame and (one.first, two.end) == (before.first, before.end)
+    assert (one.source_frames[0], two.source_frames[1]) == before.source_frames  # the first and the last each shows
+    assert two.source_frames[0] == one.source_frames[1] + 1
+
+
+def test_a_shot_splits_on_any_frame_of_a_comp_without_beats(cut_project):
+    # 0.35 s is between frames and there is no grid to write the cut in: seconds, a step before the frame
+    from lungecuta.comp import load_comp, resolve
+
+    comp = comp_json(markers=[])
+    del comp["beats"]
+    comp["layers"] = [comp["layers"][1] | {"start": "0.35s", "out": "1.5s", "markers": []}]
+    put_comp(cut_project, comp | {"end": "3s"})
+    project = Project.load(cut_project)
+    for frame in range(12, 50):
+        ops.split(project, "main", "shot1", f"f:{frame}")
+        one, two = resolve(project, load_comp(project, "main")).cuts
+        assert one.end == two.first == frame and layers(cut_project)["shot1.2"]["in"].endswith("s")
+        put_comp(cut_project, comp | {"end": "3s"})
+
+
+def fades(project):
+    return [(t["type"], t["layers"]) for t in json.loads((project / "comps" / "main.json").read_text()).get("transitions", [])]
+
+
+@pytest.mark.parametrize("kind, out", [("fade_out", ["shot1"]), ("dip", ["shot1", "shot2"]), ("dissolve", ["shot1", "shot2"])])
+def test_what_a_shot_leaves_by_goes_with_the_end_of_it(cut_project, kind, out):
+    comp = comp_json()
+    comp["layers"][2]["source_start"] = "f:8"
+    comp["transitions"] = [{"type": "fade_in", "layers": ["shot1"], "length": "f:6"}, {"type": kind, "layers": out, "length": "f:4"}]
+    put_comp(cut_project, comp)
+    project = Project.load(cut_project)
+    was = opacities(cut_project)
+    said = ops.split(project, "main", "shot1", "b:2")["changes"]
+    assert fades(cut_project) == [("fade_in", ["shot1"]), (kind, ["shot1.2", *out[1:]])]
+    assert f"the {kind.replace('_', ' ')} of shot1 is shot1.2's" in said
+    assert opacities(cut_project) == was
+
+
+def opacities(project):
+    """How clear the footage is on every comp frame, topmost first."""
+    from lungecuta.comp import load_comp, resolve
+
+    cuts = resolve(Project.load(project), load_comp(Project.load(project), "main")).cuts
+    return {frame: [cut.opacity_at(frame) for cut in reversed(cuts) if cut.first <= frame < cut.end]
+            for frame in range(max(cut.end for cut in cuts))}
+
+
+@pytest.mark.parametrize("kind, layers_of, at", [
+    ("dip", ["shot1", "shot2"], "f:62"), ("fade_out", ["shot1"], "f:62"), ("fade_in", ["shot1"], "f:12")])
+def test_a_cut_through_a_transition_is_refused(cut_project, kind, layers_of, at):
+    put_comp(cut_project, comp_json(transitions=[{"type": kind, "layers": layers_of, "length": "f:20"}]))
+    before = (cut_project / "comps" / "main.json").read_bytes()
+    with pytest.raises(AssertionError, match="inside a transition of shot1 .*neither part would then have whole"):
+        ops.split(Project.load(cut_project), "main", "shot1", at)
+    assert (cut_project / "comps" / "main.json").read_bytes() == before
+
+
+def test_a_copy_fades_as_its_layer_does(cut_project):
+    put_comp(cut_project, comp_json(transitions=[
+        {"type": "fade_out", "layers": ["shot1"], "length": "f:6"}, {"type": "fade_in", "layers": ["shot2"], "length": "f:6"}]))
+    ops.duplicate(Project.load(cut_project), "main", "shot1")
+    assert fades(cut_project) == [("fade_out", ["shot1"]), ("fade_in", ["shot2"]), ("fade_out", ["shot1.2"])]
+
+
+@pytest.mark.parametrize("source", ["f:2", "0.05s", "0.06s", "0.11s"])
+def test_a_moment_is_put_on_the_first_frame_of_a_shot_that_starts_between_two(cut_project, source):
+    # b:0 is 0.25 s, between frames 7 and 8: the shot's first frame is 8, a little into its source
+    from lungecuta.comp import load_comp, resolve
+
+    comp = comp_json()
+    comp["layers"][1]["source_start"] = source
+    put_comp(cut_project, comp)
+    project = Project.load(cut_project)
+    ops.hit(project, "main", "shot1", "f:0", "f:8")
+    assert resolve(project, load_comp(project, "main")).cuts[0].source_frame(8) == 0
+
+
+MOSH = {"type": "datamosh", "at": ["b:4"], "length": "f:4", "motion": 1.0, "block": 0.25, "search": 0.25, "ease": 1.0}
+GRAIN = {"type": "grain", "amount": 0.02, "size": 0.001, "edges": 0.3, "seed": 1}
+
+
+@pytest.mark.parametrize("effect, message", [
+    (MOSH | {"at": ["f:0"]}, "needs a frame before it"),
+    (MOSH | {"at": ["b:11"], "length": "b:4"}, "inside the comp's 188 frames"),
+    (MOSH | {"at": ["b:4", "f:69"]}, "two datamoshes overlap"),
+    (GRAIN | {"from": "b:6", "to": "b:2"}, "covers no frame"),
+])
+def test_an_effect_no_frame_can_be_made_with_is_refused(cut_project, effect, message):
+    with pytest.raises(AssertionError, match=message):
+        ops.effect(Project.load(cut_project), "main", effect)
+    assert "effects" not in json.loads((cut_project / "comps" / "main.json").read_text())
+    put_comp(cut_project, comp_json(effects=[effect]))  # and one written by hand is found
+    checked = CliRunner().invoke(main, ["validate", "--project", str(cut_project)])
+    assert checked.exit_code != 0 and message in str(checked.exception)
 
 
 def test_a_split_part_slips_back_past_its_layer_s_time_zero(cut_project):

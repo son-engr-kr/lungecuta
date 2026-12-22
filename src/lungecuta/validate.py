@@ -1,13 +1,13 @@
 """`lungecuta validate`, Phase 0's part: every project file against its schema, every original
-found and unchanged since import, every comp resolved to frames and every layer's grade
-built (docs/design/03-project-format.md#validation). The first problem stops it with its
+found and unchanged since import, every comp resolved to frames with its picture effects, and every
+layer's grade built (docs/design/03-project-format.md#validation). The first problem stops it with its
 message, as every `lungecuta` command does."""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Any
 
-from . import grade
+from . import fx, grade
 from .comp import load_comp, resolve
 from .media import Project, load_record, music_wav, original
 from .schema.media import ColorDecided, TimeDecided
@@ -27,6 +27,7 @@ def validate(project: Project) -> dict[str, Any]:
     comps = []
     for path in project.file.comps:
         resolved = resolve(project, load_comp(project, Path(path).stem))
+        fx.Plan(resolved)  # every picture effect is on frames it can be made from
         for cut in resolved.cuts:  # every grade builds: LUTs found, spaces known, values in OCIO's ranges
             for node in grade.nodes(cut.layer.grade):
                 for inner in grade.nodes(grade.look(project, node.look)) if node.look else [node]:

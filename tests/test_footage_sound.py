@@ -64,6 +64,16 @@ def test_the_sound_goes_with_a_split_and_comes_off(cut_project):
     assert np.abs(mixed(project)[round(0.3 * MIX_RATE):]).max() == 0
 
 
+def test_a_split_leaves_the_clip_s_sound_as_it_was(cut_project):
+    """The fade in stays with the beginning and the fade out goes with the end: none at the cut."""
+    project = project_with(cut_project, sound={"fade_in": "0.1s", "fade_out": "0.2s"})
+    before = mixed(project)
+    ops.split(Project.load(project), "talk", "talk", "0.4s")
+    layers = json.loads((project / "comps" / "talk.json").read_text())["layers"]
+    assert [layer["sound"] for layer in layers] == [{"fade_in": "0.1s"}, {"fade_out": "0.2s"}]
+    np.testing.assert_allclose(mixed(project), before, atol=1e-6)
+
+
 def test_op_sound_sets_only_what_it_is_given(cut_project):
     project = project_with(cut_project)
     result = CliRunner().invoke(main, ["op", "sound", "talk", "talk", "--gain", "-6", "--fade-in", "0.1s",

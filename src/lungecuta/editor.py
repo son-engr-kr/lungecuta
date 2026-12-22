@@ -97,6 +97,11 @@ class Editor:
                    "end": cut.end, "start": cut.start / frame, "source_frames": list(cut.source_frames),
                    "speed": None if cut.remap is not None else float(cut.speed), "remapped": cut.remap is not None,
                    "style": None if cut.speed_track is None else cut.layer.time.model_dump(exclude_unset=True),
+                   "styles": [s.model_dump(exclude_unset=True) for s in cut.layer.styles],
+                   "step": cut.layer.step, "blend": cut.layer.blend,
+                   "edges": None if cut.layer.transform is None else cut.layer.transform.edges,
+                   "footage_blur": cut.layer.motion_blur is not None and cut.layer.motion_blur.footage,
+                   "samples": None if cut.layer.motion_blur is None else cut.layer.motion_blur.samples,
                    "grade": [op.model_dump(mode="json", exclude_unset=True) | {"op": op.op} for op in cut.layer.grade]
                    if isinstance(cut.layer.grade, list) else cut.layer.grade.model_dump(mode="json", exclude_unset=True),
                    "masks": [m.model_dump(mode="json") for m in cut.layer.masks],
@@ -115,6 +120,8 @@ class Editor:
         layers += [{"id": o.layer.id, "type": "graphics", "page": o.layer.page.removeprefix("graphics/"),
                     "params": o.layer.params, "markers": list(o.markers), "first": o.first, "end": o.end, "start": o.start / frame,
                     "start_seconds": o.start / TICKS_PER_SECOND, "top": o.top, "row": order[o.layer.id],
+                    "blend": o.layer.blend,
+                    "styles": [s.model_dump(exclude_unset=True) for s in o.layer.styles],
                     "masks": [m.model_dump(mode="json") for m in o.layer.masks],
                     "samples": None if o.layer.motion_blur is None else o.layer.motion_blur.samples,
                     "resolution": o.layer.resolution, "keys": _key_frames(edit, o, frame),
@@ -122,7 +129,9 @@ class Editor:
                     "placed": _placed_frames(o, frame)}
                    for o in resolved.overlays]
         layers += [{"id": n.layer.id, "type": "comp", "media": n.layer.comp, "first": n.first, "end": n.end,
-                    "start": n.start / frame, "row": order[n.layer.id],
+                    "start": n.start / frame, "row": order[n.layer.id], "blend": n.layer.blend,
+                    "edges": None if n.layer.transform is None else n.layer.transform.edges,
+                    "styles": [s.model_dump(exclude_unset=True) for s in n.layer.styles],
                     "masks": [m.model_dump(mode="json") for m in n.layer.masks], "keys": _key_frames(edit, n, frame)}
                    for n in resolved.nests]
         # The exact in and out points (fractional frames), for trims that snap to beats.
@@ -362,7 +371,7 @@ def _key_frames(edit: ops.Edit, cut, tick: int) -> list[dict[str, Any]]:
                       "at": ops.key_position(edit, layer, key)}
                      for t, v, e, key in zip(track.times, track.values, track.eases, transform[prop]["keys"])]
     blur = layer.get("motion_blur") or {}
-    if isinstance(blur.get("shutter_deg"), dict):  # only footage and graphics layers have motion blur
+    if isinstance(blur.get("shutter_deg"), dict):
         keys += [{"prop": "shutter", "frame": t / tick, "value": v[0], "ease": e, "at": ops.key_position(edit, layer, key)}
                  for t, v, e, key in zip(cut.shutter.times, cut.shutter.values, cut.shutter.eases,
                                          blur["shutter_deg"]["keys"])]

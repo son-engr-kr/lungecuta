@@ -143,3 +143,29 @@ def test_the_editor_lists_a_precomp_layer(cut_project):
     with TestClient(create_app(cut_project)) as client:
         layers = {layer["id"]: layer for layer in client.get("/api/comp/main").json()["layers"]}
     assert (layers["shot1"]["type"], layers["shot1"]["media"], layers["shot1"]["first"]) == ("comp", "inner", 8)
+
+
+def test_a_moving_precomp_is_blurred_as_its_clip_is(cut_project):
+    """Its shutter averages the precomp's picture along the layer's own movement, in the frame a
+    render writes and in the editor's."""
+    from lungecuta.preview import Preview
+
+    moving = {"transform": {"position": {"keys": [{"t": "b:0", "v": [0.5, 0.5]}, {"t": "b:4", "v": [2.0, 0.5]}]}}}
+    drawn = []
+    for shutter in ({}, {"motion_blur": {"shutter_deg": 180}}):
+        project, resolved = with_precomp(cut_project, moving | shutter)
+        assert resolved.nests[0].blurred == bool(shutter)
+        nested, shown = frame_at(project, resolved, 30), Preview(project, "main").display(30)
+        direct = comp_json()
+        direct["layers"][1] |= {"source_start": "f:0"} | moving | shutter
+        put_comp(cut_project, direct)
+        project = Project.load(cut_project)
+        np.testing.assert_allclose(nested, frame_at(project, resolve(project, load_comp(project, "main")), 30), atol=2e-3)
+        np.testing.assert_allclose(shown, Preview(project, "main").display(30), atol=6e-3)  # half size, from the proxy
+        drawn.append(nested)
+    assert np.abs(drawn[1] - drawn[0]).max() > 0.1
+
+
+def test_a_precomp_has_no_footage_of_its_own_to_average(cut_project):
+    with pytest.raises(ValueError, match="footage"):
+        with_precomp(cut_project, {"motion_blur": {"shutter_deg": 180, "footage": True}})

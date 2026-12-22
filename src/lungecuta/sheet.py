@@ -11,7 +11,7 @@ import numpy as np
 
 from .decode import read_every
 from .files import write_atomic
-from .geometry import scaled_size
+from .geometry import fitted_size, scaled_size
 from .images import draw_text, font, png8, quantize, text_height
 from .literals import Field, parse_literal, resolve_source
 from .media import Project, load_record
@@ -42,19 +42,7 @@ def source_step(text: str, *, rate: Fraction) -> int:
 def tile_size(shown: tuple[int, int], height: int | None) -> tuple[int, int]:
     """`height` lines with the frame's shape kept, or by default 320 pixels on the long side
     (a smaller frame keeps its own size)."""
-    if height is not None:
-        return scaled_size(shown, height)
-    width, own_height = shown
-    if max(shown) <= TILE_LONG_SIDE:
-        return shown
-    if width < own_height:
-        return scaled_size(shown, TILE_LONG_SIDE)
-    lines = Fraction(TILE_LONG_SIDE * own_height, width)
-    assert lines.denominator == 1, (
-        f"a {width}x{own_height} frame {TILE_LONG_SIDE} wide is {float(lines):.2f} lines, not a whole number; "
-        "give the tile height"
-    )
-    return TILE_LONG_SIDE, int(lines)
+    return fitted_size(shown, (TILE_LONG_SIDE, TILE_LONG_SIDE)) if height is None else scaled_size(shown, height)
 
 
 def label(index: int, rate: Fraction) -> str:

@@ -206,6 +206,44 @@
       "title": "Lut",
       "type": "object"
     },
+    "MadeBy": {
+      "additionalProperties": false,
+      "description": "The technique that wrote a style, what it was given, and a digest of what it came to\n(`was`). The file is the project's: an edited one is used as it is by the next placement\nthat comes to the same.",
+      "properties": {
+        "technique": {
+          "title": "Technique",
+          "type": "string"
+        },
+        "style": {
+          "title": "Style",
+          "type": "string"
+        },
+        "given": {
+          "additionalProperties": true,
+          "title": "Given",
+          "type": "object"
+        },
+        "was": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "a digest of the style as the technique made it: a placement that comes to another (other values, another rate or tempo) gets a style of its own",
+          "title": "Was"
+        }
+      },
+      "required": [
+        "technique",
+        "style"
+      ],
+      "title": "MadeBy",
+      "type": "object"
+    },
     "Mask": {
       "additionalProperties": false,
       "description": "A shape that cuts the layer, in its own frame as shown (fractions of its width and\nheight), as After Effects' masks are in layer space.",
@@ -281,6 +319,55 @@
       "title": "Mask",
       "type": "object"
     },
+    "Matte": {
+      "additionalProperties": false,
+      "description": "A mask found in the picture itself, on every frame (06-editing.md, Subject mattes):\n`person`, the people in it, or `subject`, whatever stands out from its background, by\nmacOS's Vision framework on the layer's frame as shown, before its grade.",
+      "properties": {
+        "shape": {
+          "enum": [
+            "person",
+            "subject"
+          ],
+          "title": "Shape",
+          "type": "string"
+        },
+        "grow": {
+          "default": 0.0,
+          "description": "the matte's edge moved out by this fraction of the layer's height (in, when negative)",
+          "maximum": 0.5,
+          "minimum": -0.5,
+          "title": "Grow",
+          "type": "number"
+        },
+        "feather": {
+          "default": 0.0,
+          "description": "the matte blurred by a Gaussian of this sigma, a fraction of the layer's height",
+          "minimum": 0,
+          "title": "Feather",
+          "type": "number"
+        },
+        "invert": {
+          "default": false,
+          "title": "Invert",
+          "type": "boolean"
+        },
+        "mode": {
+          "default": "add",
+          "enum": [
+            "add",
+            "subtract",
+            "intersect"
+          ],
+          "title": "Mode",
+          "type": "string"
+        }
+      },
+      "required": [
+        "shape"
+      ],
+      "title": "Matte",
+      "type": "object"
+    },
     "Node": {
       "additionalProperties": false,
       "description": "A node of a clip's grade (04-color.md, Node graph): its operations in order, or a\nlook (a style holding a grade, linked: editing the style changes every clip that uses\nit), an optional window that keys them (shapes as a mask's, in the clip's frame as\nshown), and how much of the result is mixed over the node's input.",
@@ -327,7 +414,23 @@
         "window": {
           "description": "where the node applies; none is everywhere",
           "items": {
-            "$ref": "#/$defs/Mask"
+            "discriminator": {
+              "mapping": {
+                "ellipse": "#/$defs/Mask",
+                "person": "#/$defs/Matte",
+                "rectangle": "#/$defs/Mask",
+                "subject": "#/$defs/Matte"
+              },
+              "propertyName": "shape"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/Mask"
+              },
+              {
+                "$ref": "#/$defs/Matte"
+              }
+            ]
           },
           "title": "Window",
           "type": "array"
@@ -575,8 +678,26 @@
           "x-time": "style"
         },
         "v": {
-          "title": "V",
-          "type": "number"
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "maxItems": 2,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            }
+          ],
+          "description": "the track's value; for position, x and y",
+          "title": "V"
         },
         "ease": {
           "anyOf": [
@@ -623,6 +744,23 @@
           "default": null,
           "description": "source seconds per layer second; 1 outside the track",
           "title": "Speed"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StyleKey"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "x and y added to the layer's position, fractions of the comp's width and height; 0 outside the track",
+          "title": "Position"
         },
         "scale": {
           "anyOf": [
@@ -675,6 +813,23 @@
           "description": "a multiplier on the layer's opacity, 0 to 1; 1 outside the track",
           "title": "Opacity"
         },
+        "exposure": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/StyleKey"
+              },
+              "minItems": 1,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "stops added in linear light (1 doubles the light), a flash or a dip; 0 outside the track; footage and precomps",
+          "title": "Exposure"
+        },
         "shutter_deg": {
           "anyOf": [
             {
@@ -709,9 +864,12 @@
       "type": "string"
     },
     "anchor": {
-      "const": "beat",
       "default": "beat",
-      "description": "a style is placed at a beat literal, `at` on its layer",
+      "description": "where its anchor lands: on the comp's beat grid, exactly, or as a cut does, at any time and on the first frame at or after it, so a key at 0 is on the first frame of the shot that begins there",
+      "enum": [
+        "beat",
+        "cut"
+      ],
       "title": "Anchor",
       "type": "string"
     },
@@ -772,6 +930,17 @@
       "default": null,
       "description": "a look: the grade a clip's node applies when it names this style",
       "title": "Grade"
+    },
+    "made_by": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MadeBy"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     }
   },
   "required": [

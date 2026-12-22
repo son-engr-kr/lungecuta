@@ -1,24 +1,26 @@
 """`lungecuta lint` (docs/design/09-agent-interface.md, Lint): the past projects' review rules that
 a machine can check, as warnings, each with its threshold in `project.json`'s `lint`.
 
-Checked so far: graphics layers on screen long enough to read, no source frame shown by
-two layers, a licence record on every music file and sound a comp uses (but voice-over lines
-`lungecuta voice` made), no sound on two
-consecutive sound layers ("SFX vary"), and no frame with nothing on screen (a gap between
-cuts, or the frame before a first cut on a beat that falls just after the comp's start), shots of a clip that repeats its
-images starting on a new image (for clips `lungecuta repeats` has measured), and shots that stay on one lens of a
-clip that changes lens while it records (a DJI zoom). Flashes are checked on a render, by
-`lungecuta flash FILE` (`flash.py`), since any layer can make one. Not checked yet, and listed in
-every report so their absence is not mistaken for a pass: the dead gap before a hit (it
-needs the crescendo found), sources for on-screen numbers and font licences (no text
-layers yet).
+Checked so far: graphics layers on screen long enough to read; no source frame shown again by
+another layer (what a viewer sees: layers of one clip on screen together are one picture, and
+one that is covered or never seen shows nothing, `pictures.py`); a licence record on every music
+file and sound a comp uses (but voice-over lines `lungecuta voice` made); no sound on two
+consecutive sound layers ("SFX vary"); no frame with nothing on screen (a gap between cuts, or
+the frame before a first cut on a beat that falls just after the comp's start); shots of a clip
+that repeats its images starting on a new image (for clips `lungecuta repeats` has measured); and
+shots that stay on one lens of a clip that changes lens while it records (a DJI zoom). Flashes
+are checked on a render, by `lungecuta flash FILE` (`flash.py`), since any layer can make one. Not
+checked yet, and listed in every report so their absence is not mistaken for a pass: the dead
+gap before a hit (it needs the crescendo found), sources for on-screen numbers and font licences
+(no text layers yet).
 """
 from __future__ import annotations
 
 from typing import Any
 
-from .comp import load_comp, resolve
+from .comp import Cut, load_comp, resolve
 from .media import Project
+from .pictures import seen
 
 NOT_CHECKED = [
     "flashes are not strobing: checked on the render, by lungecuta flash FILE",
@@ -38,6 +40,30 @@ def _ranges(frames: list[int]) -> list[list[int]]:
     return runs
 
 
+def _shown(resolved) -> list[tuple[Cut, set[int]]]:
+    """Each footage layer with the source frames it shows as a picture of its own. What it shows
+    together with a layer of its clip under it is one picture with that one (a cut-out over its
+    own shot, an echo, a clone) and repeats nothing; what is covered whole is not shown."""
+    own: dict[str, set[int]] = {cut.layer.id: set() for cut in resolved.cuts}
+    for index in range(resolved.end):
+        clips = set()
+        for part in seen(resolved, index):
+            if isinstance(part, Cut) and part.record.key not in clips:
+                clips.add(part.record.key)
+                own[part.layer.id] |= {source for source, _ in part.samples(index)}
+    return [(cut, own[cut.layer.id]) for cut in resolved.cuts]
+
+
+def _held_over(a, b) -> set[int]:
+    """The source frames on both sides of a cut between two layers that meet: one held on across
+    it (a freeze, a slow shot split in two) is still the same picture."""
+    if a.end != b.first:
+        a, b = b, a
+    if a.end != b.first:
+        return set()
+    return {index for index, _ in a.samples(a.end - 1)} & {index for index, _ in b.samples(b.first)}
+
+
 def lint(project: Project, name: str) -> dict[str, Any]:
     settings = project.file.lint
     resolved = resolve(project, load_comp(project, name))
@@ -51,12 +77,12 @@ def lint(project: Project, name: str) -> dict[str, Any]:
                                  "message": f"{overlay.layer.id} is on screen {seconds:.2f} s, under "
                                             f"{settings.graphics_min_seconds} s"})
     if settings.repeated_source:
-        cuts = resolved.cuts
-        for k, a in enumerate(cuts):
-            for b in cuts[k + 1:]:
+        shown = _shown(resolved)
+        for k, (a, of_a) in enumerate(shown):
+            for b, of_b in shown[k + 1:]:
                 if a.record.key != b.record.key:
                     continue
-                shared = set(a.all_samples()) & set(b.all_samples())
+                shared = (of_a & of_b) - _held_over(a, b)
                 if shared:
                     runs = _ranges(list(shared))
                     warnings.append({"rule": "repeated_source", "layers": [a.layer.id, b.layer.id],

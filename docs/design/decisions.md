@@ -429,3 +429,31 @@ D-Log2 clip with another lens's frame is undecided. The LRF beside each MP4 is a
 which for an in-memory 1D LUT holds the length and the extremes but not the data: two
 such LUTs alike in those are applied as one. lungecuta asks for its LUT spaces' processors
 by colour space names only.
+
+## D18: macOS makes the frames between frames, and finds the people
+
+**Proposed**, 2026-12-22, with the work the user asked for that day: current techniques an
+agent can apply easily, and editing sense it can draw on. The user's to confirm.
+
+`retime: "flow"` is macOS's own frame-rate conversion (VideoToolbox's VTFrameRateConversion,
+macOS 15.4), not the RIFE network M6 planned; mattes of people and subjects, and what
+`lungecuta subject`, `moments` and `review` see in a frame, are macOS's Vision framework
+(macOS 12 to 14). Both are reached through PyObjC (MIT).
+
+**Evidence.** Neither has weights to fetch, licence or pin (D10). The frame-rate conversion
+takes half floats of any range, so it runs on the working space's codes with no
+display-rendered copy; it came nearer the frame left out than a linear mix by 0.5 to 8.8 dB on
+seven parts of a film, on 75 of 84 frames, in about 40 ms a frame at 960x400; and it repeats
+to within 8 samples of a million by half a ten-bit code, once its two frames are given with their
+mean taken off (as they are, a busy GPU now and then made a frame too light or too dark as a
+whole). Vision's mattes take 17 to 52 ms, come
+out the same twice, are clean on a plain figure and come and go in a dark or crowded picture
+(`bench/RESULTS.md`).
+
+**What it costs.** Both are Apple's and change with macOS: a comp rendered on another version
+may differ, so a render's manifest names the version when it used either, and another version
+renders again rather than keep the picture. lungecuta runs on macOS only as it is, so no other
+platform loses by it. An older macOS refuses `flow` and names `blend` instead.
+
+**Not settled by it.** RIFE stays a candidate where flow fails, and M6's exit still asks for a
+comparison with Resolve's Optical Flow on the user's own ramps, judged by the user.

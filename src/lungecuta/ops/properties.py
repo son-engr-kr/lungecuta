@@ -8,8 +8,8 @@ from typing import Any
 from ..literals import TICKS_PER_SECONDS_STEP, Field, Seconds, format_literal, parse_literal, position_literal, resolve_position, resolve_span, span_literal
 from ..media import Project
 from ..schema.comp import CompFile
-from ..ticks import TICKS_PER_SECOND, ticks_per_frame
-from .edit import Edit, _resolves, _unit
+from ..ticks import TICKS_PER_SECOND, first_frame_at_or_after, ticks_per_frame
+from .edit import Edit, _holds, _resolves, _unit, source_seconds
 
 
 KEYED = ("position", "scale", "opacity", "rotation", "remap", "gain", "shutter")
@@ -18,9 +18,13 @@ KEYED = ("position", "scale", "opacity", "rotation", "remap", "gain", "shutter")
 TRANSFORMED = ("footage", "graphics", "comp")  # the layer types with a transform and masks
 # The layer types each property belongs to, as After Effects gives every visual layer one transform
 OWNERS = {"position": TRANSFORMED, "scale": TRANSFORMED, "opacity": TRANSFORMED, "rotation": TRANSFORMED,
-          "anchor": TRANSFORMED, "remap": ("footage",), "shutter": ("footage", "graphics"), "samples": ("graphics",),
+          "anchor": TRANSFORMED, "edges": ("footage", "comp"), "blend": TRANSFORMED,
+          "remap": ("footage",), "retime": ("footage",), "step": ("footage",),
+          "shutter": TRANSFORMED, "footage_blur": ("footage",), "samples": ("footage", "graphics"),
           "resolution": ("graphics",), "gain": ("audio",), "fade_in": ("audio",), "fade_out": ("audio",)}
 SETTABLE = tuple(prop for prop in OWNERS if prop != "remap")
+_BLUR = {"shutter": "shutter_deg", "footage_blur": "footage", "samples": "samples"}  # fields of a layer's motion_blur
+_OWN = ("gain", "fade_in", "fade_out", "resolution", "retime", "step", "blend")  # fields of the layer itself
 
 
 def _owned(layer: dict, prop: str) -> None:
@@ -30,30 +34,31 @@ def _owned(layer: dict, prop: str) -> None:
 
 def _holder(layer: dict, prop: str, create: bool = False) -> tuple[dict, str]:
     """Where a property's value sits in the layer's JSON, and its field there: the
-    transform's, the layer's own (gain, fades), or the motion blur's shutter."""
-    if prop in ("shutter", "samples"):
-        blur = layer.setdefault("motion_blur", {}) if create else layer.get("motion_blur") or {}
-        return blur, "shutter_deg" if prop == "shutter" else "samples"
-    if prop in ("gain", "fade_in", "fade_out", "resolution"):
+    transform's, the layer's own (gain, fades, retiming, blending), or the motion blur's."""
+    if prop in _BLUR:
+        return (layer.setdefault("motion_blur", {}) if create else layer.get("motion_blur") or {}), _BLUR[prop]
+    if prop in _OWN:
         return layer, prop
     return (layer.setdefault("transform", {}) if create else layer.get("transform") or {}), prop
 
 
 def _key_time(edit: Edit, layer: dict, at: str) -> tuple[int, str]:
     """A comp position as a key's layer time: its tick and the span from the layer's start,
-    written in the unit `at` was given in (a bar as beats, a timecode as frames), except
-    that a frame position on a layer whose start is not on a frame is written in beats,
-    since no whole number of frames spans from a beat to a frame."""
+    written in the unit `at` was given in (a bar as beats, a timecode as frames), else in
+    beats, since no whole number of frames spans from a beat to a frame, and off the grid in
+    the last 10 microsecond step of seconds before it, where a key that holds still acts on
+    the frame it was put on. The tick is where the key then is."""
     literal = parse_literal(at, Field.POSITION)
     point = resolve_position(literal, rate=edit.rate, grid=edit.grid)
     start = edit.start(layer)
     assert point >= start, f"{at} is before {layer['id']}'s start, where layer time begins"
     unit = _unit(literal)
     unit = "b" if unit in ("b", "bar") else "f" if unit == "tc" else unit
-    if unit == "f" and start % ticks_per_frame(edit.rate):
-        assert edit.grid is not None, f"{layer['id']} starts between frames and the comp has no beat grid"
-        unit = "b"
-    return point, format_literal(span_literal(point - start, unit, anchor=start, rate=edit.rate, grid=edit.grid))
+    for unit in dict.fromkeys((unit, "b")):
+        if _holds(unit, point - start, start, edit.rate, edit.grid):
+            return point, format_literal(span_literal(point - start, unit, anchor=start, rate=edit.rate, grid=edit.grid))
+    near = (point - start) // TICKS_PER_SECONDS_STEP * TICKS_PER_SECONDS_STEP
+    return start + near, format_literal(Seconds(near))
 
 
 def _keys(edit: Edit, layer: dict, prop: str) -> list[dict]:
@@ -160,29 +165,34 @@ def unkey(project: Project, name: str, layer_id: str, prop: str, at: str, expect
 
 
 def key_position(edit: Edit, layer: dict, key: dict) -> str:
-    """A key's comp position, as `key` and `unkey` take it: in its own time's unit, or in
-    beats where that unit cannot hold the position (the rule `_key_time` writes by)."""
+    """A key's comp position, as `key` and `unkey` take it: in its own time's unit, in beats
+    where that unit cannot hold the position, and else the frame it acts from (the rule
+    `_key_time` writes by)."""
     tick = _key_tick(edit, layer, key)
     unit = _unit(parse_literal(key["t"], Field.LAYER))
     if unit == "f" and tick % ticks_per_frame(edit.rate) == 0:
         return format_literal(position_literal(tick, "f", rate=edit.rate))
     if unit == "s" and tick % TICKS_PER_SECONDS_STEP == 0:
         return format_literal(position_literal(tick, "s", rate=edit.rate))
-    assert edit.grid is not None, f"{layer['id']}: the key at {key['t']} has no comp position to write"
-    return format_literal(position_literal(tick, "b", rate=edit.rate, grid=edit.grid))
+    if _holds("b", 0, tick, edit.rate, edit.grid):
+        return format_literal(position_literal(tick, "b", rate=edit.rate, grid=edit.grid))
+    return f"f:{first_frame_at_or_after(tick, edit.rate)}"
 
 
 def set_value(project: Project, name: str, layer_id: str, prop: str, value: Any,
               expect: str | None = None) -> dict[str, Any]:
     """Set a property that has no keys to a constant (one with keys takes a key instead, as
-    in After Effects): a footage, graphics or precomp layer's transform, a footage or
-    graphics layer's motion blur shutter, a graphics layer's motion blur samples and capture
-    resolution, an audio layer's gain in dB, or its fades as spans (None takes a fade, the
-    shutter, the samples or the resolution off)."""
+    in After Effects): a layer's transform, its mirrored edges and its blending, its motion
+    blur (the shutter, whether footage is averaged over it, the samples), a footage layer's
+    retiming and step, a page's capture resolution, an audio layer's gain in dB, or its
+    fades as spans. None takes off what a layer need not have; without its shutter a layer
+    has no motion blur, and without the footage's own blur no samples of it."""
     assert prop in SETTABLE, f"{prop!r} is not a property `set` takes ({', '.join(SETTABLE)})"
     edit = Edit.open(project, name, expect)
     layer = edit.layer(layer_id)
     _owned(layer, prop)
+    assert prop not in ("footage_blur", "samples") or value is None or "shutter_deg" in (layer.get("motion_blur") or {}), (
+        f"{layer_id} has no shutter for its {prop}: set it first (lungecuta op set COMP {layer_id} shutter --value 180)")
     holder, field = _holder(layer, prop, create=True)
     old = holder.get(field)
     assert not isinstance(old, dict), f"{layer_id}'s {prop} has keys; set a key at a time instead"
@@ -190,6 +200,11 @@ def set_value(project: Project, name: str, layer_id: str, prop: str, value: Any,
         holder.pop(field, None)
         if prop == "shutter":
             layer.pop("motion_blur")  # no shutter is no motion blur
+        if prop == "footage_blur":
+            holder.pop("samples", None)  # they are samples of it
+        for part in ("motion_blur", "transform"):  # one made here to look in, and left empty
+            if layer.get(part) == {}:
+                del layer[part]
     else:
         holder[field] = value
     edit.changes.append(f"{layer_id} {prop} {'set to' if old is None else f'{old} to'} {value}")
@@ -214,10 +229,12 @@ def _cut(project: Project, edit: Edit, layer_id: str):
     return {c.layer.id: c for c in resolve(project, CompFile.model_validate(edit.data)).cuts}[layer_id]
 
 
-def _seconds(ticks: float) -> str:
-    """A source time in seconds to five places, as remap keys are written."""
-    step = TICKS_PER_SECONDS_STEP
-    return format_literal(Seconds(int(round(ticks / step)) * step))
+def _same_picture(before, after, frame: int) -> bool:
+    """Whether a layer still makes a comp frame from the same source frames, their shares in a
+    blend within a hundredth: a source time written in seconds to five places moves them by
+    less, and a picture by nothing seen."""
+    was, now = dict(before.samples(frame)), dict(after.samples(frame))
+    return all(abs(was.get(source, 0.0) - now.get(source, 0.0)) < 0.01 for source in was | now)
 
 
 def _remapped(project: Project, edit: Edit, layer: dict) -> None:
@@ -231,11 +248,15 @@ def _remapped(project: Project, edit: Edit, layer: dict) -> None:
     keys = []
     for side in ("in", "out"):
         at = start + edit.span(layer, side)
-        keys.append({"t": layer.get(side, "0s"), "v": _seconds(before.source_start + before.speed * (at - start))})
+        keys.append({"t": layer.get(side, "0s"), "v": source_seconds(before.source_start + before.speed * (at - start), before.media_rate)})
     layer["time"] = {"remap": keys}
     del layer["source_start"]
     after = _cut(project, edit, layer_id)
-    moved = [f for f in range(before.first, before.end) if after.samples(f) != before.samples(f)]
+    moved = [f for f in range(before.first, before.end) if not _same_picture(before, after, f)]
+    shown = [first_frame_at_or_after(start + edit.span(layer, side), edit.rate) for side in ("in", "out")]
+    assert not any(f < shown[0] or f >= shown[1] for f in moved), (
+        f"{layer_id} has a dissolve, which shows it past its own in or out point, where time remapping holds a frame: take the "
+        "dissolve off (lungecuta op untransition), do this, and put it on again; nothing written")
     assert not moved, f"remapping {layer_id} would change comp frames {moved[:5]}; nothing written"
     edit.changes.append(f"{layer_id} time remapped: {keys[0]['v']} at {keys[0]['t']}, {keys[1]['v']} at {keys[1]['t']}")
 
@@ -243,7 +264,7 @@ def _remapped(project: Project, edit: Edit, layer: dict) -> None:
 def speed(project: Project, name: str, layer_id: str, factor: float, at: str | None = None,
           start: str | None = None, end: str | None = None, expect: str | None = None) -> dict[str, Any]:
     """Play a footage layer at `factor` (source seconds per comp second: 0.5 is 50 %, 0
-    holds a frame, -1 plays backwards) over the remap segment around comp position `at`,
+    holds the frame shown on the range's first, -1 plays backwards) over the remap segment around comp position `at`,
     or from `start` to `end` (taken inside the layer's in and out points), as dragging a
     segment of the speed graph does (06-editing.md, Speed). Keys are put at both ends, the
     first holding the source shown there; keys between them go; every later key moves by
@@ -273,7 +294,12 @@ def speed(project: Project, name: str, layer_id: str, factor: float, at: str | N
         visible = edit.start(layer) + edit.span(layer, "in"), edit.start(layer) + edit.span(layer, "out")
         a, b = max(point(start), visible[0]), min(point(end), visible[1])
         assert a < b, f"{start} to {end} does not overlap {layer_id}, which is visible from its in to its out point"
-        ends = start if a == point(start) else "its in point", end if b == point(end) else "its out point"
+        begins = start if a == point(start) else "its in point"
+        if factor == 0:  # a beat falls between frames, and what is held there is the frame before the one seen
+            a = first_frame_at_or_after(a, edit.rate) * ticks_per_frame(edit.rate)
+            assert a < b, f"{start} to {end} holds no frame"
+            begins = begins if a == point(start) else _position_of(edit, a)
+        ends = begins, end if b == point(end) else "its out point"
     for tick, literal in zip((a, b), ends):
         later = [i for i, t in enumerate(ticks) if t > tick]
         if tick not in ticks and later and ticks[0] < tick:
@@ -287,11 +313,11 @@ def speed(project: Project, name: str, layer_id: str, factor: float, at: str | N
     out = [key for key, tick in zip(keys, ticks) if tick <= a]
     if a not in ticks:
         out.append({"t": _key_time(edit, layer, start if ends[0] == start else _position_of(edit, a))[1],
-                    "v": _seconds(source(a))})
+                    "v": source_seconds(source(a), cut.media_rate)})
     at_end = next((key for key, tick in zip(keys, ticks) if tick == b), None)
     t_end = at_end["t"] if at_end is not None else _key_time(edit, layer, end if ends[1] == end else _position_of(edit, b))[1]
-    out.append({"t": t_end, "v": _seconds(source(a) + factor * (b - a))})  # no ease: the range is one speed
-    moved = [key | {"v": _seconds(source(tick) + shift)} for key, tick in zip(keys, ticks) if tick > b]
+    out.append({"t": t_end, "v": source_seconds(source(a) + factor * (b - a), cut.media_rate)})  # no ease: the range is one speed
+    moved = [key | {"v": source_seconds(source(tick) + shift, cut.media_rate)} for key, tick in zip(keys, ticks) if tick > b]
     layer["time"]["remap"] = out + moved
     change = f"{layer_id} plays at {factor * 100:g} % from {ends[0]} to {ends[1]}"
     if removed:
@@ -306,12 +332,10 @@ def speed(project: Project, name: str, layer_id: str, factor: float, at: str | N
 
 
 def _position_of(edit: Edit, tick: int) -> str:
-    """A comp tick as a position literal `_key_time` takes: in frames when it is on one,
-    else in beats."""
-    if tick % ticks_per_frame(edit.rate) == 0:
-        return format_literal(position_literal(tick, "f", rate=edit.rate))
-    assert edit.grid is not None, f"tick {tick} is between frames and the comp has no beat grid"
-    return format_literal(position_literal(tick, "b", rate=edit.rate, grid=edit.grid))
+    """A comp tick as a position literal `_key_time` takes: in frames when it is on one, else
+    in beats, else in seconds."""
+    unit = "f" if tick % ticks_per_frame(edit.rate) == 0 else "b" if _holds("b", 0, tick, edit.rate, edit.grid) else "s"
+    return format_literal(position_literal(tick, unit, rate=edit.rate, grid=edit.grid))
 
 
 def set_masks(project: Project, name: str, layer_id: str, masks: list[dict], expect: str | None = None) -> dict[str, Any]:

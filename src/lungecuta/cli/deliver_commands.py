@@ -197,18 +197,25 @@ def flash_command(file: Path, threads: int | None, project_dir: Path | None) -> 
     flashes (pairs of opposing changes of 0.1 in relative luminance, the darker under 0.8)
     in any second over more than a quarter of any 10 degree field, the field taken as a
     third of the frame's height. Luminance is the display's: the one FILE's manifest names
-    (lungecuta render's FILE.manifest.json), or the project's. Red flashes are not checked. Exits
-    with status 1 when the file fails."""
-    from ..flash import flash
+    (lungecuta render's FILE.manifest.json), or the project's. A failing stretch of a render is
+    named by the comp's frames, beat and layers (in_comp) while the comp is the one it was made
+    from. Red flashes are not checked. Exits with status 1 when the file fails."""
+    from ..flash import flash, in_the_comp
+    from ..media import Project
+    from ..project import nearest_project
 
-    manifest = file.with_name(file.name + ".manifest.json")
-    if manifest.is_file():
-        settings = json.loads(manifest.read_text())["color"]
-        config_name, display, view = settings["config"], settings["display"], settings["view"]
+    beside, made = file.with_name(file.name + ".manifest.json"), None
+    if beside.is_file():
+        made = json.loads(beside.read_text())
+        config_name, display, view = (made["color"][key] for key in ("config", "display", "view"))
     else:
         settings = project_of(project_dir).file.color
         config_name, display, view = settings.config, settings.display, settings.view
     result = flash(file, config_name=config_name, display=display, view=view, threads=threads)
+    if made is not None and not result["ok"] and (directory := project_dir or nearest_project(file.resolve().parent)) is not None:
+        named = in_the_comp(Project.load(directory), made, result["failures"])
+        result |= {"in_comp": f"{made['comp']['id']} has changed since this render, so its layers are not named"
+                   } if named is None else {"failures": named}
     print_json(result)
     if not result["ok"]:
         raise SystemExit(1)

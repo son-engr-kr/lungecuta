@@ -13,7 +13,8 @@ reference and its 1.10 DTD, not against Resolve, until the Phase 0 import is don
 - constant speed is a `timeMap` of two linear points from adjusted clip time (`time`) to
   original clip time (`value`), its first and last points bounding the clip, with the
   default `frameSampling="floor"`, the rule `lungecuta` uses for a source time between frames;
-  remap keys are points at the keys; a style's speed track, whose integral no FCPXML
+  `retime` is written as Apple's names for it (`nearest-neighbor`, `frame-blending`,
+  `optical-flow`); remap keys are points at the keys; a style's speed track, whose integral no FCPXML
   interpolation reproduces, is a linear point on every comp frame;
 - music is an audio-only asset of the 48 kHz WAV its beats were found in, as connected
   clips below the spine (negative lanes), each anchored to the spine element that holds
@@ -277,7 +278,7 @@ def _clip(spine: ET.Element, cut: Cut, assets: dict[str, str], clock: Clock) -> 
     start = timecode + cut.source_frame(cut.first) * ticks_per_frame(cut.media_rate)
     xml = ET.SubElement(spine, "asset-clip", ref=assets[cut.record.key], name=cut.layer.id, offset=clock.time(offset),
                         start=clock.time(start), duration=clock.time(duration), srcEnable="video", tcFormat="NDF")
-    sampling = {None: "floor", "nearest": "nearest-neighbor", "blend": "frame-blending"}[cut.retime]
+    sampling = {None: "floor", "nearest": "nearest-neighbor", "blend": "frame-blending", "flow": "optical-flow"}[cut.retime]
     if cut.remap is not None:
         # A point at the clip's first frame, one at each remap key inside it, one at its end:
         # adjusted clip time (on the comp's frame grid where it can be) against source time.
@@ -356,17 +357,21 @@ def export(project: Project, name: str, out: Path | None = None) -> dict[str, An
     assert not resolved.comp.transitions, "transitions are not written to FCPXML yet; add them in Resolve"
     assert not resolved.nests, "precomp layers are not written to FCPXML yet"
     for overlay in resolved.overlays:
-        assert overlay.top, f"graphics layer {overlay.layer.id} is under footage, which is not written to FCPXML yet"
-        assert overlay.placement is None and not overlay.layer.masks and overlay.shutter is None, (
-            f"graphics layer {overlay.layer.id} has a transform, masks or motion blur, which are not written to FCPXML yet"
+        assert overlay.top, (
+            f"graphics layer {overlay.layer.id} is under footage or added to it, which is not written to FCPXML yet")
+        assert overlay.placement is None and not overlay.layer.masks and not overlay.blurred, (
+            f"graphics layer {overlay.layer.id} has a transform, styles, masks or motion blur, which are not written "
+            "to FCPXML yet"
         )
     resolved.one_track()
     for cut in resolved.cuts:
         assert cut.placement is None, (
-            f"layer {cut.layer.id} has a transform, and transforms are not written to FCPXML yet"
+            f"layer {cut.layer.id} has a transform or a style that moves it, which are not written to FCPXML yet"
         )
+        assert cut.layer.step == 1, f"layer {cut.layer.id} holds each picture (step), which is not written to FCPXML yet"
+        assert cut.layer.blend is None, f"layer {cut.layer.id} is added to what is under it, which is not written to FCPXML yet"
         assert not cut.layer.masks, f"layer {cut.layer.id} has masks, which are not written to FCPXML yet"
-        assert cut.layer.motion_blur is None, (
+        assert not cut.blurred, (
             f"layer {cut.layer.id} has motion blur, which is not written to FCPXML yet"
         )
         assert not cut.layer.grade, (

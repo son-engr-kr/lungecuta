@@ -84,7 +84,7 @@ def test_a_source_start_before_the_media_is_refused(cut_project):
 
 def test_unsupported_fields_are_errors_not_ignored(cut_project):
     comp = comp_json()
-    comp["layers"][1]["retime"] = "flow"
+    comp["layers"][1]["retime"] = "warp"
     put_comp(cut_project, comp)
     with pytest.raises(Exception, match="retime"):
         resolved(cut_project)

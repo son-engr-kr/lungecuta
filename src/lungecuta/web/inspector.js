@@ -102,7 +102,7 @@ function timeSection(layer) {
   if (layer.style) {
     const intensity = layer.style.overrides?.intensity;
     box.append(el("p", {}, `style ${layer.style.style} at ${layer.style.at}` + (intensity === undefined ? "" : `, intensity ${intensity}`)));
-    actions.append(el("button", { onclick: () => edit("unstyle", { layer_id: layer.id }) }, "Remove style"));
+    actions.append(el("button", { onclick: () => edit("unstyle", { layer_id: layer.id, style_id: layer.style.style }) }, "Remove style"));
   } else if (layer.remapped) {
     const n = layer.keys.filter((k) => k.prop === "remap").length;
     box.append(el("p", {}, `time remapped, ${n} keys`));
@@ -128,8 +128,27 @@ function timeSection(layer) {
                         start: `f:${from ?? 0}`, end: `f:${(to ?? state.tl.frames - 1) + 1}` });
       } }, "% over marked range"));
   }
-  const timed = state.styles.filter((st) => st.tracks);  // a look alone has nothing to place in time
-  if (!layer.remapped && (layer.speed === 1 || layer.style) && timed.length && state.tl.beats.length) {
+  box.append(actions);
+  box.append(stylesRow(layer));
+  return box;
+}
+
+function stylesRow(layer) {
+  // The styles a layer has besides one that sets its speed, and placing another: on the beat
+  // nearest the playhead, or, for a style anchored as a cut is, at the playhead itself.
+  const box = el("div"), actions = el("div", { class: "actions" });
+  for (const one of layer.styles || []) {
+    const intensity = one.overrides?.intensity;
+    box.append(el("div", { class: "row" }, el("span", {}, `style ${one.style}`),
+      el("span", { class: "dim" }, `${one.at} from its start${intensity === undefined ? "" : `, intensity ${intensity}`}`),
+      el("button", { class: "key", title: "Take every one of this style off",
+                     onclick: () => edit("unstyle", { layer_id: layer.id, style_id: one.style }) }, "\u00d7")));
+  }
+  const speeds = layer.type === "footage" && !layer.remapped && (layer.speed === 1 || layer.style);
+  // a look alone has nothing to place in time, and a speed needs footage playing from its source start
+  const timed = state.styles.filter((st) => st.tracks && (speeds || !st.tracks.speed)
+                                    && (st.anchor === "cut" || state.tl.beats.length));
+  if (timed.length) {
     const select = el("select", {}, ...timed.map((st) => el("option", { value: st.id }, st.name)));
     const intensity = el("input", { type: "number", step: 0.05, title: "intensity" });
     const param = () => timed.find((st) => st.id === select.value)?.params?.intensity;
@@ -141,8 +160,11 @@ function timeSection(layer) {
     };
     select.onchange = fit;
     fit();
-    actions.append(select, intensity, el("button", { title: "Anchor the style on the beat nearest the playhead",
-      onclick: () => edit("style", { layer_id: layer.id, style_id: select.value, at: `b:${nearestBeat(state.frame)}`,
+    const cut = () => timed.find((st) => st.id === select.value)?.anchor === "cut";
+    actions.append(select, intensity, el("button", {
+      title: "Anchor the style on the beat nearest the playhead (at the playhead, for a style made for a cut)",
+      onclick: () => edit("style", { layer_id: layer.id, style_id: select.value,
+                                     at: cut() ? `f:${state.frame}` : `b:${nearestBeat(state.frame)}`,
                                      intensity: param() ? Number(intensity.value) : null }) }, "Place on beat"));
   }
   box.append(actions);
@@ -174,6 +196,7 @@ function maskSection(layer) {
     const change = (patch) => commit(list.map((m, j) => j === k ? { ...m, ...patch } : m));
     const pair = (name) => el("div", { class: "pair" }, ...[0, 1].map((i) => number(mask[name][i], 0.01,
       (e) => change({ [name]: mask[name].map((v, j) => j === i ? Number(e.target.value) : v) }))));
+    const found = ["person", "subject"].includes(mask.shape);  // a matte macOS finds: no place of its own
     const mode = el("select", { onchange: (e) => change({ mode: e.target.value }) },
       ...["add", "subtract", "intersect"].map((v) => el("option", { value: v }, v)));
     mode.value = mask.mode;
@@ -182,14 +205,19 @@ function maskSection(layer) {
     box.append(
       el("div", { class: "row" }, el("span", {}, `${k + 1} ${mask.shape}`), mode, invert,
         el("button", { class: "key", title: "Remove this mask", onclick: () => commit(list.filter((_, j) => j !== k)) }, "\u00d7")),
-      el("div", { class: "row" }, el("span", { class: "dim" }, "centre"), pair("centre")),
-      el("div", { class: "row" }, el("span", { class: "dim" }, "size"), pair("size")),
+      ...(found ? [el("div", { class: "row" }, el("span", { class: "dim" }, "grow"), number(mask.grow, 0.002,
+        (e) => change({ grow: Number(e.target.value) })))]
+      : [el("div", { class: "row" }, el("span", { class: "dim" }, "centre"), pair("centre")),
+         el("div", { class: "row" }, el("span", { class: "dim" }, "size"), pair("size"))]),
       el("div", { class: "row" }, el("span", { class: "dim" }, "feather"), number(mask.feather, 0.005,
         (e) => change({ feather: Number(e.target.value) }))));
   });
   const add = (shape) => commit([...list, { shape, centre: [0.5, 0.5], size: [0.6, 0.6], feather: 0.02, invert: false, mode: "add" }]);
   box.append(el("div", { class: "actions" }, el("button", { onclick: () => add("rectangle") }, "Add rectangle"),
-                el("button", { onclick: () => add("ellipse") }, "Add ellipse")));
+                el("button", { onclick: () => add("ellipse") }, "Add ellipse"),
+                ...(layer.type === "graphics" ? [] : ["person", "subject"].map((shape) =>
+                  el("button", { title: `Cut the picture to the ${shape === "person" ? "people" : "subject"} macOS finds in it`,
+                                 onclick: () => commit([...list, { shape }]) }, `Add ${shape}`)))));
   return box;
 }
 
@@ -296,7 +324,11 @@ function renderInspector() {
   }
   if (layer.type === "comp") {
     box.append(el("p", { class: "dim" }, `precomp ${layer.media}: drawn with its footage; its graphics are not drawn in the editor yet`));
-    box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow));
+    box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow),
+               choiceRow(layer, "blend", ["add"], "over"), choiceRow(layer, "edges", ["mirror"], "empty"));
+    box.append(el("h3", {}, "Styles"), stylesRow(layer));
+    box.append(el("h3", {}, "Motion blur"), propertyRow("shutter"),
+               el("p", { class: "dim" }, "shutter in degrees of a frame: the precomp's own movement over it, averaged"));
     box.append(el("h3", {}, "Masks"), maskSection(layer));
     return;
   }
@@ -304,7 +336,9 @@ function renderInspector() {
     box.append(el("p", { class: "dim" }, `graphics page ${layer.page}`));
     if (!layer.top) box.append(el("p", { class: "dim" },
       "Under footage: composited in the working space in renders and lungecuta still; the editor does not draw it yet."));
-    box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow));
+    box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow),
+               choiceRow(layer, "blend", ["add"], "over"));
+    box.append(el("h3", {}, "Styles"), stylesRow(layer));
     box.append(el("h3", {}, "Motion blur"), propertyRow("shutter"), settingRow(layer, "samples", 1),
                el("p", { class: "dim" }, "the page captured this many times at least over the shutter and averaged "
                  + "(its own movement, which lungecuta cannot see); drawn in renders and stills, not live here"));
@@ -313,19 +347,35 @@ function renderInspector() {
                el("p", { class: "dim" }, "device pixels a CSS pixel; empty is the transform's largest scale"));
     return;
   }
-  box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow));
+  box.append(el("h3", {}, "Transform"), ...["position", "scale", "rotation", "opacity"].map(propertyRow),
+             choiceRow(layer, "blend", ["add"], "over"), choiceRow(layer, "edges", ["mirror"], "empty"));
+  const footage = el("input", { type: "checkbox", title: "average the clip's own frames over the shutter too",
+    onchange: (e) => edit("set", { layer_id: layer.id, prop: "footage_blur", value: e.target.checked || null }) });
+  footage.checked = layer.footage_blur;
   box.append(el("h3", {}, "Motion blur"), propertyRow("shutter"),
-             el("p", { class: "dim" }, "shutter in degrees of a frame: the layer's own movement over it, averaged"));
-  box.append(el("h3", {}, "Time"), timeSection(layer));
+             el("div", { class: "row" }, el("span", {}, "footage"), footage),
+             ...(layer.footage_blur ? [settingRow(layer, "samples", 1, 2)] : []),
+             el("p", { class: "dim" }, "shutter in degrees of a frame: the layer's own movement over it, averaged; "
+               + "with footage, the clip's frames over it too"));
+  box.append(el("h3", {}, "Time"), timeSection(layer),
+             choiceRow(layer, "retime", ["nearest", "blend", "flow"], "hold"), settingRow(layer, "step", 1));
   if (state.project.media.find((m) => m.key === layer.media)?.audio) box.append(el("h3", {}, "Sound"), soundSection(layer));
   box.append(el("h3", {}, "Masks"), maskSection(layer));
   box.append(el("h3", {}, "Transitions"), transitionSection(layer));
   box.append(el("h3", {}, "Grade (primary, working-space codes)"), gradeSection(layer));
 }
 
-function settingRow(layer, prop, step) {
+function choiceRow(layer, prop, options, none) {
+  // One of a few words, or none of them (named for what the layer then does).
+  const field = el("select", { onchange: (e) => edit("set", { layer_id: layer.id, prop, value: e.target.value || null }) },
+    el("option", { value: "" }, none), ...options.map((v) => el("option", { value: v }, v)));
+  field.value = options.includes(layer[prop]) ? layer[prop] : "";
+  return el("div", { class: "row" }, el("span", {}, prop), field);
+}
+
+function settingRow(layer, prop, step, min = 1) {
   // A constant of the layer's own, empty for none.
-  const field = el("input", { type: "number", step, min: 1, value: layer[prop] ?? "", placeholder: "none",
+  const field = el("input", { type: "number", step, min, value: layer[prop] ?? "", placeholder: "none",
     onchange: (e) => edit("set", { layer_id: layer.id, prop, value: e.target.value === "" ? null : Number(e.target.value) }) });
   return el("div", { class: "row" }, el("span", {}, prop), field);
 }

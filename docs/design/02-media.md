@@ -311,8 +311,11 @@ evidence, once the clip is checked to hold every frame at the original's rate an
   `proxy_height` (540 by default, set at `lungecuta init`), and should follow the framing in use:
   540 lines for 16:9 comps, 1080 when a 9:16 comp is cut from 16:9 sources (a 540-line
   proxy leaves only a 304x540 crop for a 1080x1920 viewer). The proxy keeps the coded
-  frame's shape, and a width that is not a whole even number is an error rather than a
-  rounding. Changing the setting rebuilds the proxies. Build cost and quality at 1080
+  frame's shape to the nearest even width, and a clip with fewer lines keeps its own size;
+  the preview places each side by its own share of the original, so what is rounded moves
+  nothing (*proposed*, 2026-12-22: a width that was not whole used to be an error, and no
+  height suits both 16:9 clips and a MacBook's 3024x1964 screen recording, which is 831.45
+  wide at 540 lines). Changing the setting rebuilds the proxies. Build cost and quality at 1080
   lines are still to be measured.
 - **Proxies are built from lungecuta's own decode** (`build_proxy`): the decoder's planes,
   chroma brought to every pixel as above, each plane area-averaged to the proxy size in

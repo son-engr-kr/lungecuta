@@ -1,7 +1,10 @@
+import math
+
 import numpy as np
 import pytest
 
-from lungecuta.geometry import _area_weights, area_resize, oriented, scaled_size, shown_size, turns
+from lungecuta.geometry import (_area_weights, _straight, area_resize, oriented, place, place_mean, scaled_size,
+                                shown_size, turns)
 
 
 def test_area_resize_averages_blocks_at_an_integer_factor():
@@ -44,8 +47,8 @@ def test_sizes_follow_the_rotation_and_keep_the_shape():
     assert scaled_size((3840, 2160), 540) == (960, 540)
     assert scaled_size((2160, 3840), 960) == (540, 960)
     assert scaled_size((96, 54), 27) == (48, 27)
-    with pytest.raises(AssertionError, match="not a whole number"):
-        scaled_size((3840, 2160), 100)
+    assert scaled_size((3840, 2160), 100) == (178, 100)  # 177.78
+    assert scaled_size((1280, 534), 180) == (431, 180)  # 431.46
 
 
 def test_placing_at_half_size_averages_pixel_pairs_exactly():
@@ -108,6 +111,63 @@ def masks(*items):
     from lungecuta.schema.comp import Mask
 
     return [Mask.model_validate(item) for item in items]
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+@pytest.mark.parametrize("turn, scale, position, anchor", [
+    (33.0, (1.1, 1.1), (0.5, 0.5), (0.5, 0.5)), (-100.0, (0.7, 1.3), (0.3, 0.8), (0.0, 1.0)), (0.01, (1.0, 1.0), (0.5, 0.5), (0.5, 0.5))])
+def test_a_turn_is_sampled_as_scipy_samples_it(turn, scale, position, anchor, mirror):
+    """The definition, by scipy: the scaled layer read bilinearly at each output pixel's centre turned back."""
+    from scipy.ndimage import map_coordinates
+
+    layer, comp = np.random.default_rng(3).random((41, 63, 3), np.float32), (90, 50)
+    size = (math.ceil(63 * scale[0]), math.ceil(41 * scale[1]))
+    scaled = np.concatenate(_straight(layer, size, position=(0, 0), anchor=(0, 0), scale=scale, mirror=mirror), axis=2)
+    ys, xs = np.mgrid[0:50, 0:90] + 0.5
+    dx, dy, angle = xs - position[0] * 90, ys - position[1] * 50, math.radians(turn)
+    across = math.cos(angle) * dx + math.sin(angle) * dy + anchor[0] * 63 * scale[0] - 0.5
+    down = -math.sin(angle) * dx + math.cos(angle) * dy + anchor[1] * 41 * scale[1] - 0.5
+    wanted = np.stack([map_coordinates(scaled[..., k], [down, across], order=1, mode="reflect" if mirror else "grid-constant")
+                       for k in range(4)], axis=2)
+    placed, alpha = place(layer, comp, position=position, anchor=anchor, scale=scale, rotation=turn, mirror=mirror)
+    np.testing.assert_allclose(np.concatenate([placed, alpha], axis=2), wanted, atol=2e-7)
+
+
+MOVES = {  # (position, scale, opacity, anchor, rotation) at u from 0 to 1
+    "sideways": lambda u: ((0.2 + 0.7 * u * u, 0.4), (1.2, 1.2), 1.0, (0.5, 0.5), 0.0),
+    "down, fading": lambda u: ((0.5, 0.1 + u), (0.8, 0.8), 1 - 0.6 * u, (0.5, 0.5), 360.0),
+    "both ways": lambda u: ((0.3 + 0.2 * u, 0.6 - 0.3 * u), (1.0, 1.0), 1.0, (0.5, 0.5), 0.0),
+    "a zoom": lambda u: ((0.5, 0.5), (0.6 + u, 0.6 + u), 1.0, (0.4, 0.6), 0.0),
+    "a turn from rest": lambda u: ((0.5, 0.5), (1.1, 1.1), 1.0, (0.5, 0.5), 40 * u if u > 0.3 else 0.0),
+}
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+@pytest.mark.parametrize("masked", [False, True])
+@pytest.mark.parametrize("count", [1, 25])
+@pytest.mark.parametrize("move", MOVES)
+def test_the_mean_of_placements_is_the_mean_of_each_placed(move, count, masked, mirror):
+    rng = np.random.default_rng(4)
+    layer, mask = rng.random((30, 44, 3), np.float32), rng.random((30, 44, 1), np.float32) if masked else None
+    samples = [MOVES[move]((k + 0.5) / count) for k in range(count)]
+    each = [place(layer, (60, 40), position=p, scale=s, anchor=a, rotation=r, mask=mask, mirror=mirror) for p, s, _, a, r in samples]
+    colour = np.mean([one * sample[2] for (one, _), sample in zip(each, samples)], axis=0)
+    alpha = np.mean([one * sample[2] for (_, one), sample in zip(each, samples)], axis=0)
+    placed, cover = place_mean(layer, (60, 40), samples, mask=mask, mirror=mirror)
+    np.testing.assert_allclose(placed, colour, atol=1e-6)
+    np.testing.assert_allclose(cover, alpha, atol=1e-6)
+
+
+def test_a_layer_going_one_way_is_placed_once(monkeypatch):
+    from lungecuta import geometry
+
+    through, passes = geometry._through, []
+    monkeypatch.setattr(geometry, "_through", lambda *given: passes.append(1) or through(*given))
+    layer = np.ones((30, 44, 3), np.float32)
+    for move, placements in (("sideways", 1), ("down, fading", 1), ("a zoom", 25)):
+        passes.clear()
+        place_mean(layer, (60, 40), [MOVES[move]((k + 0.5) / 25) for k in range(25)])
+        assert len(passes) == placements, move
 
 
 def test_a_rectangle_mask_cuts_the_layer_with_an_antialiased_edge():

@@ -360,14 +360,16 @@ def licence_command(key: str, name: str, source: str, checked: str, note: str | 
 @click.option("--rate", required=True, help="Frame rate as ffprobe writes it: 30000/1001, 25, 60.")
 @click.option("--end", required=True, help="Where the comp ends, a position: 30s, f:900, or with music b:64.")
 @click.option("--music", help="A music record to put at 0s and take the beat grid from.")
+@click.option("--music-from", help="Where in the music the comp starts: 102.28s, or one of its own beats or bars "
+              "(bar:53, as lungecuta levels numbers them), which is then the comp's b:0 or bar:0.")
 @click.option("--replace", is_flag=True, help="Replace comp NAME if it exists; its file is kept in "
               "cache/lungecuta/removed/.")
 @project_option
-def new_comp(name: str, size: str, rate: str, end: str, music: str | None, replace: bool,
+def new_comp(name: str, size: str, rate: str, end: str, music: str | None, music_from: str | None, replace: bool,
              project_dir: Path | None) -> None:
     """Create comp NAME (comps/NAME.json) and list it in project.json."""
     print_json(ops.new_comp(project_of(project_dir), name, size=parse_size(size), rate=rate, end=end, music=music,
-                            replace=replace))
+                            music_from=music_from, replace=replace))
 
 
 @main.command("rm-comp")

@@ -165,8 +165,10 @@ used (`src/lungecuta/comp/resolve.py`). Music is placed by its start. `lungecuta
 --on cuts|beats|downbeats|markers [--from P --to P]` places a layer on every such event
 in the span, anchored there (`rise` by default), sound `(k * 7) mod n` of the n given on
 event k, each as long as its sound and cut at the comp's end; seven or fourteen sounds
-are refused, since the rule would repeat one. A cut is a footage layer's first frame
-after the comp's start, from black included. `--on markers --layer TITLE` takes only that
+are refused, since the rule would repeat one. A cut is one a viewer sees
+([11-craft.md](11-craft.md#reviewing-an-edit)): the first picture after black, a cutaway and the
+return from it, and not a copy that only sounds, an echo, or a shot split in two that goes on
+(*proposed*). `--on markers --layer TITLE` takes only that
 layer's markers (`--layer ''` the comp's own) and `--named NAME` only markers of that name:
 a graphics layer's markers are its page's events (05-motion-graphics.md, A page's events),
 so a sound lands on each label as the page draws it, with no copy of the times kept
@@ -281,7 +283,8 @@ code into lungecuta's process is not.
   things past edits found they had to measure rather than assume.
 - Targets come from the deliver preset: -14 LUFS integrated for music promos, -16 for
   speech-led pieces, true peak at most -1 dBTP.
-- Written so far (`src/lungecuta/audio_check.py`): each cut's signed offset to the nearest
+- Written so far (`src/lungecuta/audio_check.py`): the signed offset of each cut a viewer sees,
+  named by the layer its shot begins as, to the nearest
   beat of the grid, and the mix's RMS (before the master chain, both channels) on every
   half beat with its least-squares slope in dB per beat. The slope is reported, not
   judged: no threshold for "the build climbs" is published or measured. Each cut's offset

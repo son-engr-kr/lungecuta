@@ -118,7 +118,8 @@ def parse_literal(text: str, field: Field) -> TimeLiteral:
     assert not _DROP_FRAME.fullmatch(text), f"{text!r}: drop-frame timecode is not supported"
     match = _TIMECODE.fullmatch(text)
     assert match, (
-        f"{text!r} is not a time literal (f:120, 12.5s, b:64+0.5, bar:17, tc:00:00:12:15)"
+        f"{text!r} is not a time literal (f:120, 12.5s, b:64+0.5, bar:17, tc:00:00:12:15; an amount back: "
+        "f:-12, -0.5s, b:-1)"
     )
     assert field is Field.POSITION, f"{text!r}: timecode names a comp position, and {field.value} takes none"
     hours, minutes, seconds, frames = (int(group) for group in match.groups())
@@ -226,7 +227,7 @@ class BeatGrid:
     def time_at(self, coordinate: Fraction) -> int:
         """The tick at a place on the grid, `index + fraction of the next interval`."""
         assert self.contains(coordinate), (
-            f"beat {_decimal(coordinate)} is outside the beat grid (beats 0 to {self.last})"
+            f"beat {float(coordinate):.10g} is outside the beat grid (beats 0 to {self.last})"
         )
         index = math.floor(coordinate)
         if index == self.last:
@@ -237,7 +238,7 @@ class BeatGrid:
     def coordinate_at(self, ticks: int) -> Fraction:
         """The exact place of a tick on the grid; the inverse of `time_at` before rounding."""
         assert self.times[0] <= ticks <= self.times[-1], (
-            f"{ticks} ticks is outside the beat grid ({self.times[0]} to {self.times[-1]})"
+            f"{_in_seconds(ticks)} is outside the beat grid ({_in_seconds(self.times[0])} to {_in_seconds(self.times[-1])})"
         )
         index = bisect.bisect_right(self.times, ticks) - 1
         if index == self.last:
@@ -312,7 +313,7 @@ def position_literal(
 ) -> TimeLiteral:
     """The comp position `ticks` written in `unit`; an error if the unit cannot hold it."""
     assert unit in UNITS, f"unknown unit {unit!r} (units: {', '.join(UNITS)})"
-    assert ticks >= 0, f"a comp position cannot be negative ({ticks} ticks)"
+    assert ticks >= 0, f"a comp position cannot be negative ({_in_seconds(ticks)})"
     if unit == "s":
         return _seconds(ticks)
     if unit == "f":
@@ -350,7 +351,7 @@ def span_literal(
     """The span `length` from the comp position `anchor`, written in `unit`."""
     assert field in (Field.LAYER, Field.STYLE), f"{field.value} is not a span"
     assert unit in ("s", "f", "b"), f"a span is written in s, f or b, not {unit!r}"
-    assert length >= 0 or field is Field.STYLE, f"{field.value} cannot be negative ({length} ticks)"
+    assert length >= 0 or field is Field.STYLE, f"{field.value} cannot be negative ({_in_seconds(length)})"
     if unit == "s":
         return _seconds(length)
     if unit == "f":
@@ -365,10 +366,15 @@ def source_literal(ticks: int, unit: str, *, media_rate: Fraction, start: bool =
     """The source time `ticks` written in seconds or in frames at the media's rate; a
     layer's source `start` may be negative (Field.SOURCE_START)."""
     assert unit in ("s", "f"), f"source time is written in s or f, not {unit!r}"
-    assert ticks >= 0 or start, f"source time cannot be negative ({ticks} ticks)"
+    assert ticks >= 0 or start, f"source time cannot be negative ({_in_seconds(ticks)})"
     if unit == "s":
         return _seconds(ticks)
     return Frames(_whole_frames(ticks, media_rate))
+
+
+def _in_seconds(ticks: int) -> str:
+    """A tick count as a message gives it to a person."""
+    return f"{ticks / TICKS_PER_SECOND:.3f} s"
 
 
 def _seconds(ticks: int) -> Seconds:

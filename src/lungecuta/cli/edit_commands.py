@@ -8,13 +8,19 @@ from typing import Any
 import click
 
 from .. import ops
-from ..schema.comp import AudioLayer, Cdl, GraphicsLayer, Lut, PageMotionBlur, Primary, Transform
+from ..schema.comp import (AudioLayer, Cdl, Datamosh, FootageLayer, FootageMotionBlur, Grain, GraphicsLayer, Halation, Lut,
+                           Matte, PageMotionBlur, Primary, RgbSplit, Transform, Vignette)
 from .common import fields_help, main, print_json, project_of, project_option
+from .steps import run_steps
 
 # What a property's value means, for the operations that set one
 PROPERTIES = "\n\n".join([
     fields_help("footage, graphics and precomp (transform)", Transform),
-    fields_help("motion blur (shutter; samples, graphics only)", PageMotionBlur, ("shutter_deg", "samples")),
+    fields_help("footage, graphics and precomp", FootageLayer, ("blend",)),
+    fields_help("footage", FootageLayer, ("retime", "step")),
+    fields_help("footage motion blur (shutter is its shutter_deg, footage_blur its footage: true or false)",
+                FootageMotionBlur, ("shutter_deg", "footage", "samples")),
+    fields_help("graphics motion blur (shutter is its shutter_deg)", PageMotionBlur, ("shutter_deg", "samples")),
     fields_help("graphics", GraphicsLayer, ("resolution",)),
     fields_help("audio", AudioLayer, ("gain", "fade_in", "fade_out"))])
 
@@ -25,7 +31,7 @@ PROPERTIES = "\n\n".join([
 @click.option("--to", "end", help="Where it ends (the comp's end when absent).")
 @project_option
 def audio_check_command(comp: str, start: str | None, end: str | None, project_dir: Path | None) -> None:
-    """For every cut in the span, its offset in milliseconds to the nearest beat (and
+    """For every cut a viewer sees in the span, its offset in milliseconds to the nearest beat (and
     whether that beat is a downbeat) and to the nearest onset of the mix (SuperFlux;
     onsets lead hits by 5 to 10 ms); the onsets found; the mix's RMS on every half beat
     (dBFS, before the master chain) and its slope in dB per beat, which says whether a
@@ -199,6 +205,20 @@ def op_graphic(comp: str, page: str, at: str, length: str | None, to: str | None
     print_json(ops.graphic(project_of(project_dir), comp, page, at, length, given, to))
 
 
+@op.command("params")
+@click.argument("comp")
+@click.argument("layer")
+@click.option("--params", required=True, help='What to change as JSON: \'{"text": "NOW", "css": null}\'; null takes a param '
+              "off, and those not named stay.")
+@project_option
+def op_params(comp: str, layer: str, params: str, project_dir: Path | None) -> None:
+    """Change what graphics LAYER's page is handed: a title's words, its size, its CSS, what a
+    technique wrote for its page."""
+    given = json.loads(params)
+    assert isinstance(given, dict) and given, f"--params is a JSON object naming what to change, not {params}"
+    print_json(ops.params(project_of(project_dir), comp, layer, given))
+
+
 @op.command("captions")
 @click.argument("comp")
 @click.option("--lines", help='The lines as JSON, in comp positions: \'[{"at": "b:8", "to": "b:12", "text": "Here we '
@@ -257,23 +277,126 @@ def op_snap(comp: str, layer: str, project_dir: Path | None) -> None:
 @click.argument("comp")
 @click.argument("layer")
 @click.argument("style")
-@click.option("--at", required=True, help="The comp beat the style's anchor lands on (b:64, bar:16).")
+@click.option("--at", required=True, help="The comp position the style's anchor lands on: a beat (b:64, bar:16), or any "
+              "position for a style whose anchor is a cut.")
 @click.option("--intensity", type=float, help="0 is no effect, 1 the style as written (its own default when absent).")
 @project_option
 def op_style(comp: str, layer: str, style: str, at: str, intensity: float | None, project_dir: Path | None) -> None:
-    """Place STYLE (styles/STYLE.json) on footage LAYER, anchored on a beat; it replaces
-    the layer's earlier style instance. The instance stays linked: editing the style
-    changes every placement."""
+    """Place STYLE (styles/STYLE.json) on a footage, graphics or precomp LAYER. A layer
+    takes any number of styles, which add up; one with a speed track is the footage's time,
+    so it replaces an earlier one with a speed track. The instance stays linked: editing
+    the style changes every placement."""
     print_json(ops.style(project_of(project_dir), comp, layer, style, at, intensity))
 
 
 @op.command("unstyle")
 @click.argument("comp")
 @click.argument("layer")
+@click.argument("style", required=False)
+@click.option("--at", help="Only the one anchored at this comp position.")
 @project_option
-def op_unstyle(comp: str, layer: str, project_dir: Path | None) -> None:
-    """Take LAYER's style instance off."""
-    print_json(ops.unstyle(project_of(project_dir), comp, layer))
+def op_unstyle(comp: str, layer: str, style: str | None, at: str | None, project_dir: Path | None) -> None:
+    """Take styles off LAYER: every one, or only STYLE's, or only the one of STYLE at a position."""
+    print_json(ops.unstyle(project_of(project_dir), comp, layer, style, at))
+
+
+@op.command("hit")
+@click.argument("comp")
+@click.argument("layer")
+@click.option("--moment", required=True, help="The source moment: f:N at the media's rate, or seconds (lungecuta moments finds some).")
+@click.option("--at", required=True, help="The comp position that shows it (b:16).")
+@project_option
+def op_hit(comp: str, layer: str, moment: str, at: str, project_dir: Path | None) -> None:
+    """Slip footage LAYER so that a moment in its clip (a landing, a clap, a glance) is on
+    screen at a comp position, usually a beat. Its in and out points stay."""
+    print_json(ops.hit(project_of(project_dir), comp, layer, moment, at))
+
+
+@op.command("isolate")
+@click.argument("comp")
+@click.argument("layer")
+@click.option("--from", "start", required=True, help="Where the part starts, a comp position.")
+@click.option("--to", "end", required=True, help="Where it ends (the first frame after it).")
+@click.option("--alone", is_flag=True, help="Delete the rest of the layer (a copy that is only needed there).")
+@project_option
+def op_isolate(comp: str, layer: str, start: str, end: str, alone: bool, project_dir: Path | None) -> None:
+    """Set the part of LAYER between two positions apart as a layer of its own, to treat
+    alone: split where the part begins and ends, unless the layer does there already. The
+    result's `layer` names it."""
+    print_json(ops.isolate(project_of(project_dir), comp, layer, start, end, alone))
+
+
+@op.command("delete")
+@click.argument("comp")
+@click.argument("layer")
+@project_option
+def op_delete(comp: str, layer: str, project_dir: Path | None) -> None:
+    """Take LAYER out of COMP and leave its place empty (lungecuta op ripple-delete closes
+    the gap)."""
+    print_json(ops.delete(project_of(project_dir), comp, layer))
+
+
+@op.command("duplicate")
+@click.argument("comp")
+@click.argument("layer")
+@click.option("--above", help="The layer to put the copy above (LAYER itself when absent).")
+@click.option("--sound", is_flag=True, help="Copy a footage layer's own sound too, for a copy that is heard where LAYER is not.")
+@project_option
+def op_duplicate(comp: str, layer: str, above: str | None, sound: bool, project_dir: Path | None) -> None:
+    """Copy LAYER, with its times, source, look and movement, right above it or above
+    another layer: to cut one of the two out with a matte, or to slip it for an echo. A
+    footage layer's own sound is not copied unless you ask, so it is not heard twice."""
+    print_json(ops.duplicate(project_of(project_dir), comp, layer, above, sound))
+
+
+@op.command("stack")
+@click.argument("comp")
+@click.argument("layer")
+@click.option("--above", help="The layer to put it right above.")
+@click.option("--below", help="The layer to put it right below.")
+@project_option
+def op_stack(comp: str, layer: str, above: str | None, below: str | None, project_dir: Path | None) -> None:
+    """Move LAYER in the stack: a later layer is drawn over an earlier one."""
+    print_json(ops.stack(project_of(project_dir), comp, layer, above, below))
+
+
+@op.command("batch")
+@click.argument("comp")
+@click.option("--ops", "operations", help='The steps as JSON: \'[{"op": "place", "media": "C0012", "at": "b:8", "for": "b:4", '
+              '"as": "jump"}, {"op": "style", "layer": "$jump", "style": "push", "at": "b:8"}]\'.')
+@click.option("--file", "plan", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="A JSON file of the steps, instead of --ops.")
+@project_option
+def op_batch(comp: str, operations: str | None, plan: Path | None, project_dir: Path | None) -> None:
+    """Run several operations on COMP as one edit: each step names its `op` and that
+    command's own arguments (lungecuta commands lists them); "as" names the layer a step
+    adds, for "$name" where a later step names a layer. The comp is written once, after the
+    last step, with the styles and pages the steps made, and none of it if one fails."""
+    assert (operations is None) != (plan is None), "give the steps with --ops or --file, not both and not neither"
+    listed = json.loads(operations if plan is None else plan.read_text(encoding="utf-8"))
+    print_json(run_steps(op, project_of(project_dir), comp, listed))
+
+
+@op.command("effect", epilog="\n\n".join(fields_help(model.model_fields["type"].annotation.__args__[0], model)
+                                          for model in (Grain, Vignette, Halation, RgbSplit, Datamosh)))
+@click.argument("comp")
+@click.option("--effect", required=True, help='The effect as JSON: \'{"type": "vignette", "amount": 0.3, "inner": 0.5, "power": 2}\'.')
+@project_option
+def op_effect(comp: str, effect: str, project_dir: Path | None) -> None:
+    """Put a picture effect on COMP's finished frame (grain, vignette, halation, RGB split,
+    datamosh), over the whole comp or from one position to another, pulsing on the beat if
+    asked; one of the same type over the same span is replaced."""
+    print_json(ops.effect(project_of(project_dir), comp, json.loads(effect)))
+
+
+@op.command("uneffect")
+@click.argument("comp")
+@click.argument("kind", type=click.Choice(["grain", "vignette", "halation", "rgb_split", "datamosh"]))
+@click.option("--from", "start", help="Only the one that starts here, as the comp writes it.")
+@project_option
+def op_uneffect(comp: str, kind: str, start: str | None, project_dir: Path | None) -> None:
+    """Take COMP's picture effects of one kind off."""
+    print_json(ops.uneffect(project_of(project_dir), comp, kind, start))
 
 
 @op.command("key", epilog=PROPERTIES)
@@ -288,13 +411,13 @@ def op_unstyle(comp: str, layer: str, project_dir: Path | None) -> None:
 def op_key(comp: str, layer: str, prop: str, at: str, value: str, ease: str | None, project_dir: Path | None) -> None:
     """Set PROP's key on LAYER at a comp position, replacing one already there; the first
     key of a constant property makes it animated."""
-    if prop == "remap":
-        parsed: Any = value
-    elif "," in value:
-        parsed = [float(part) for part in value.split(",")]
-    else:
-        parsed = float(value)
-    print_json(ops.key(project_of(project_dir), comp, layer, prop, at, parsed, ease))
+    print_json(ops.key(project_of(project_dir), comp, layer, prop, at, value if prop == "remap" else _numbers(value), ease))
+
+
+def _numbers(value: str) -> float | list[float]:
+    """A number, or a pair written 0.4,0.6 or [0.4, 0.6]."""
+    parts = [float(part) for part in value.strip("[]").split(",")]
+    return parts if len(parts) > 1 else parts[0]
 
 
 @op.command("unkey")
@@ -314,34 +437,39 @@ def op_unkey(comp: str, layer: str, prop: str, at: str, project_dir: Path | None
 @click.argument("layer")
 @click.argument("prop", type=click.Choice(ops.SETTABLE))
 @click.option("--value", required=True,
-              help="A number, a pair as 0.4,0.6, a span for a fade (b:2, 1.5s), or none to take a fade, the "
-                   "shutter, the samples or the resolution off.")
+              help="A number, a pair as 0.4,0.6, a span for a fade (b:2, 1.5s), a word (nearest, blend, flow, add, "
+                   "mirror), true or false, or none to take off what a layer need not have.")
 @project_option
 def op_set(comp: str, layer: str, prop: str, value: str, project_dir: Path | None) -> None:
-    """Set PROP of LAYER to a constant: a footage, graphics or precomp layer's transform,
-    a footage or graphics layer's motion blur shutter in degrees, a graphics layer's
-    motion blur samples and capture resolution, an audio layer's gain in dB or its fades.
-    A property with keys takes a key instead (lungecuta op key)."""
-    if prop in ("fade_in", "fade_out") or value == "none":
-        parsed: Any = None if value == "none" else value
-    elif prop == "samples":
+    """Set PROP of LAYER to a constant: its transform, its mirrored edges, how it blends, its
+    motion blur (the shutter in degrees, whether the footage is averaged over it, the
+    samples), footage's retiming and step, a page's capture resolution, a sound's gain in
+    dB or its fades. A property with keys takes a key instead (lungecuta op key)."""
+    if value == "none":
+        parsed: Any = None
+    elif prop in ("fade_in", "fade_out", "retime", "blend", "edges"):
+        parsed = value
+    elif prop in ("samples", "step"):
         parsed = int(value)
-    elif "," in value:
-        parsed = [float(part) for part in value.split(",")]
+    elif prop == "footage_blur":
+        assert value in ("true", "false"), f"footage_blur is true or false, not {value!r}"
+        parsed = True if value == "true" else None
     else:
-        parsed = float(value)
+        parsed = _numbers(value)
     print_json(ops.set_value(project_of(project_dir), comp, layer, prop, parsed))
 
 
-@op.command("masks")
+@op.command("masks", epilog=fields_help("a matte (shape person or subject)", Matte))
 @click.argument("comp")
 @click.argument("layer")
 @click.option("--masks", "masks", required=True,
-              help='The masks as JSON, in order: \'[{"shape": "ellipse", "size": [0.6, 0.8], "feather": 0.05}]\', [] for none.')
+              help='The masks as JSON, in order: \'[{"shape": "ellipse", "size": [0.6, 0.8], "feather": 0.05}]\', '
+              '\'[{"shape": "person"}]\', [] for none.')
 @project_option
 def op_masks(comp: str, layer: str, masks: str, project_dir: Path | None) -> None:
     """Replace LAYER's masks: rectangles and ellipses in the layer's own frame (fractions
-    of its width and height), feathered, inverted, combined by add, subtract or intersect."""
+    of its width and height), and on footage and precomps the people or the subject macOS
+    finds in the picture; feathered, inverted, combined by add, subtract or intersect."""
     print_json(ops.set_masks(project_of(project_dir), comp, layer, json.loads(masks)))
 
 

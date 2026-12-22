@@ -161,8 +161,8 @@ reproduced, and its review loop timed against the original's.
 
 ## M6: flow and motion blur
 
-RIFE retiming with flow estimated on a display-rendered copy, vector motion blur, both
-costs measured per frame.
+Retiming by flow (written ahead with macOS's frame-rate conversion instead of RIFE, D18),
+vector motion blur, both costs measured per frame.
 
 **Exit:** side-by-side against Resolve free's Optical Flow on a set of the user's ramps
 that includes fast motion and occlusion, judged by the user.
@@ -179,6 +179,7 @@ offsets reported by `lungecuta audio-check`.
 
 Style library UI, linked instances with overrides, the agent writing a style from a
 description and proving it with a sheet; `lungecuta lint`; `lungecuta diff`.
+
 
 **Exit:** three styles described in words, created, adjusted by the user and applied to
 several places each in one edit.

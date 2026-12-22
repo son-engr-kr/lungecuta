@@ -117,6 +117,49 @@ def fetch(build: Build = BUILD, place: Path | None = None, *, opener=urllib.requ
     return fetched
 
 
+@dataclass(frozen=True)
+class ModelFile:
+    """A file of a model, as published: pinned by its size and SHA-256."""
+
+    name: str
+    size: int
+    sha256: str
+    url: str
+
+
+def in_place(place: Path, files: tuple[ModelFile, ...]) -> bool:
+    """Every file there, judged by size (`fetch_files` checked their hashes)."""
+    return all((place / f.name).is_file() and (place / f.name).stat().st_size == f.size for f in files)
+
+
+def fetch_files(place: Path, files: tuple[ModelFile, ...], what: str, *, opener=urllib.request.urlopen) -> bool:
+    """Download the files of the model `what` that are missing, each checked by size and
+    SHA-256 before it is moved into place, under a lock so that commands started together
+    download once. Progress goes to stderr. Returns whether it fetched anything."""
+    place.mkdir(parents=True, exist_ok=True)
+    fetched = False
+    with (place / ".lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        for file in files:
+            target = place / file.name
+            if target.is_file() and target.stat().st_size == file.size:
+                continue
+            print(f"lungecuta: fetching {what}'s {file.name} ({file.size / 1e6:.1f} MB) from {file.url}",
+                  file=sys.stderr)
+            part = place / f"{file.name}.part"
+            request = urllib.request.Request(file.url, headers={"User-Agent": "lungecuta"})
+            with opener(request, timeout=60) as response, part.open("wb") as out:
+                while chunk := response.read(_CHUNK):
+                    out.write(chunk)
+            pinned = part.stat().st_size == file.size and _sha256(part) == file.sha256
+            if not pinned:
+                part.unlink()
+            assert pinned, f"{file.url} is not the pinned file; the download was discarded"
+            os.replace(part, target)
+            fetched = True
+    return fetched
+
+
 def verify(build: Build = BUILD, place: Path | None = None) -> dict[str, bool]:
     """Each program in place and identical to the pinned one, by SHA-256."""
     place = place or directory(build)

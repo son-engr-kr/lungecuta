@@ -169,6 +169,12 @@ def operations(project, grade) -> list:
     return out
 
 
+def every_node(project, grade) -> list[Node]:
+    """A grade's nodes, in order, with those of the looks they name."""
+    return [inner for node in nodes(grade)
+            for inner in ([node] if node.look is None else [node, *every_node(project, look(project, node.look))])]
+
+
 @functools.cache
 def _hsy() -> ocio.CPUProcessor:
     """OCIO's RGB to HSY in its LOG style, the conversion its hue curves use."""
@@ -204,15 +210,17 @@ def qualifier_key(key, frame: np.ndarray, threads: int | None = None) -> np.ndar
     return out[..., None]
 
 
-def apply(project, grade, frame: np.ndarray, threads: int | None = None) -> np.ndarray:
+def apply(project, grade, frame: np.ndarray, threads: int | None = None,
+          mattes: dict[str, np.ndarray] | None = None) -> np.ndarray:
     """`frame` (working space, float32 HxWx3, the clip's frame as shown) through its
     grade: node by node, each node's operations applied, keyed by its qualifier and its
     window and mixed over its input, `input + mix * key * window * (graded - input)`. A
-    look's node grades its input with the look's whole grade, as one node."""
+    look's node grades its input with the look's whole grade, as one node. `mattes` are
+    those its windows name, found in the frame before any node (`mattes.py`)."""
     for node in nodes(grade):
         frame = np.ascontiguousarray(frame)
         if node.look is not None:
-            out = apply(project, look(project, node.look), frame.copy(), threads)
+            out = apply(project, look(project, node.look), frame.copy(), threads, mattes)
             if not node.window and node.key is None and node.mix == 1:
                 frame = out
                 continue
@@ -229,6 +237,6 @@ def apply(project, grade, frame: np.ndarray, threads: int | None = None) -> np.n
         if node.key is not None:  # keyed on the node's input
             key = key * qualifier_key(node.key, frame, threads)
         if node.window:
-            key = key * mask_alpha(node.window, frame.shape[1::-1])
+            key = key * mask_alpha(node.window, frame.shape[1::-1], mattes)
         frame = np.ascontiguousarray(frame + key * (out - frame), dtype=np.float32)
     return frame

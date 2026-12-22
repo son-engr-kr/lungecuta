@@ -51,6 +51,15 @@ def shown_layers(resolved: Resolved, index: int) -> list[str]:
     return [layer.id for layer in resolved.comp.layers if layer.id in on]
 
 
+def stretch(resolved: Resolved, first: int, last: int) -> dict[str, Any]:
+    """Comp frames `first` to `last` as an edit names them: both, the beat the first is on, and the
+    layers on screen on any of them, bottom first."""
+    on = {name for index in range(first, last + 1) for name in shown_layers(resolved, index)}
+    beat = place_of(resolved, first).get("beat")
+    return {"at": f"f:{first}", "to": f"f:{last}", **({} if beat is None else {"beat": round(beat, 2)}),
+            "layers": [layer.id for layer in resolved.comp.layers if layer.id in on]}
+
+
 def place_of(resolved: Resolved, index: int) -> dict[str, Any]:
     """Where comp frame `index` is: its frame, its seconds, its place on the beat grid (a
     beat coordinate, the beat's index plus the fraction of the next interval), its layers."""

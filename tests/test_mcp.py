@@ -106,4 +106,5 @@ def test_a_failing_command_reports_its_error_as_json(tmp_path):
     assert result.exit_code == 1 and isinstance(result.exception, Exception)
     printed = json.loads(result.stdout)
     assert printed["ok"] is False and printed["error"]["type"] == type(result.exception).__name__
-    assert printed["error"]["message"] == str(result.exception) and "Traceback" in printed["error"]["traceback"]
+    assert set(printed["error"]) == {"type", "message"}  # the traceback goes to stderr, and only there
+    assert printed["error"]["message"] == str(result.exception)

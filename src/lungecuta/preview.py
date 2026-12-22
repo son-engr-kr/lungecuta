@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
 from fractions import Fraction
 from pathlib import Path
 
@@ -24,12 +25,10 @@ from . import color, fx, grade
 from .comp import Cut, Nest, Resolved, load_comp, resolve
 from .decode import to_rgb
 from .files import content_hash, content_hash_text
-from .geometry import area_resize, mask_alpha, place
+from .geometry import area_resize, shown_size
 from .media import Project
-from .schema.comp import StyleTime
-from .compose import composite_alpha, page_layer, placed_layer, shown
+from .compose import Laid, composite_alpha, page_layer, placed_layer, placed_nest, shown
 from .overlays import at_divisor
-from .ticks import ticks_per_frame
 
 VIEWER_DISPLAY = "sRGB - Display"  # what Chrome expects, encoding the same light (01-architecture.md)
 CACHE_BYTES = 2 << 30  # a memory budget for rendered preview frames, not a measured figure
@@ -121,9 +120,8 @@ class Preview:
         precomps, the styles its layers and theirs place (linked, so editing one changes
         every placement) and the looks and LUTs their grades read."""
         paths = {f"comps/{name}.json" for name in self.resolved.precomps()}
+        paths |= {f"styles/{name}.json" for name in self.resolved.placed_styles()}
         for cut in self.resolved.every_cut():
-            if isinstance(cut.layer.time, StyleTime):
-                paths.add(f"styles/{cut.layer.time.style}.json")
             paths.update(f"styles/{name}.json" for name in grade.looks(self.project, cut.layer.grade))
             paths.update(op.path for op in grade.operations(self.project, cut.layer.grade) if op.op == "lut")
         return paths
@@ -158,23 +156,26 @@ class Preview:
         settings = self.project.file.color
         record = cut.record
         into = color.input_processor(settings, record.color.space)
-        working = []
-        for source, weight in cut.samples(index):
-            planes = self._reader(cut).planes(source)
-            decoded = to_rgb(*planes, bits=10, matrix=record.color.matrix, range_=record.color.range)
-            color.apply(into, decoded)
-            working.append((decoded, weight))
-        frame = shown(self.project, cut, working)
+
+        def working() -> Iterator[tuple[np.ndarray, float]]:
+            for source, weight in cut.samples(index):
+                planes = self._reader(cut).planes(source)
+                decoded = to_rgb(*planes, bits=10, matrix=record.color.matrix, range_=record.color.range)
+                color.apply(into, decoded)
+                yield decoded, weight
+
+        frame, found = shown(self.project, cut, index, working())
         # The proxy is a smaller copy of the original: its pixels stand for (original /
-        # proxy) original pixels, and the preview canvas is the comp divided by `divisor`.
+        # proxy) original pixels, a little more or less across than down where its width was
+        # rounded, and the preview canvas is the comp divided by `divisor`.
         video = record.probe.video
-        density = video.size[1] / record.proxy.size[1]
-        factor = density / self.divisor
+        factor = tuple(full / small / self.divisor for full, small in
+                       zip(shown_size(video.size, video.rotation), shown_size(record.proxy.size, video.rotation)))
         faded = cut.opacity_at(index)
-        if cut.placement is None and not cut.layer.masks and frame.shape[1::-1] == canvas and factor == 1.0:
+        if cut.placement is None and not cut.layer.masks and frame.shape[1::-1] == canvas and factor == (1.0, 1.0):
             return (frame, 1.0) if faded == 1.0 else (frame * np.float32(faded), faded)
         # the same placement, and motion blur, as a render's, at the preview's scale
-        placed, alpha = placed_layer(self.project, cut, index, frame, canvas, factor)
+        placed, alpha = placed_layer(self.project, cut, index, frame, canvas, factor, found=found)
         return placed * np.float32(faded), alpha * np.float32(faded)
 
     def _layers(self, resolved: Resolved, index: int, canvas: tuple[int, int], captures: dict | None,
@@ -189,12 +190,15 @@ class Preview:
         layers = []
         for layer in resolved.comp.layers:
             if layer.id in cuts:
-                layers.append(self._layer(cuts[layer.id], index, canvas))
+                placed = self._layer(cuts[layer.id], index, canvas)
             elif layer.id in nests:
-                layers.append(self._nest(nests[layer.id], index, canvas, captures, f"{prefix}{layer.id}/"))
+                placed = self._nest(nests[layer.id], index, canvas, captures, f"{prefix}{layer.id}/")
             elif captures is not None and prefix + layer.id in captures and (top or not overlays[layer.id].top):
                 overlay = at_divisor(overlays[layer.id], tuple(resolved.comp.size), self.divisor)
-                layers.append(page_layer(self.project, overlay, captures[prefix + layer.id], canvas, None, inline=True))
+                placed = page_layer(self.project, overlay, captures[prefix + layer.id], canvas, None, inline=True)
+            else:
+                continue
+            layers.append(Laid(*placed, layer.blend))
         return layers
 
     def _working(self, resolved: Resolved, index: int, canvas: tuple[int, int], captures: dict | None = None,
@@ -202,7 +206,8 @@ class Preview:
         """A comp's frame at the preview's scale on `canvas`, premultiplied, with coverage:
         its footage and precomps in stack order, and its graphics when `captures` are given
         (inside a precomp they are never the top of the final stack, D15)."""
-        return composite_alpha(self._layers(resolved, index, canvas, captures, prefix, top=bool(prefix)), canvas)
+        return composite_alpha(self._layers(resolved, index, canvas, captures, prefix, top=bool(prefix)), canvas,
+                               self.project)
 
     def _nest(self, nest: Nest, index: int, canvas: tuple[int, int], captures: dict | None = None,
               prefix: str = "") -> tuple[np.ndarray, np.ndarray]:
@@ -213,20 +218,9 @@ class Preview:
         width, height = nest.resolved.comp.size
         inner = (max(1, round(width / self.divisor)), max(1, round(height / self.divisor)))
         premultiplied, cover = self._working(nest.resolved, nest.frame(index), inner, captures, prefix)
-        straight = np.ascontiguousarray(np.divide(premultiplied, cover, out=np.zeros_like(premultiplied),
-                                                  where=cover > 0))
-        mask = cover if not nest.layer.masks else cover * mask_alpha(nest.layer.masks, inner)
-        if nest.placement is None:
-            position, scale, opacity, anchor, rotation = (0.5, 0.5), (1.0, 1.0), 1.0, (0.5, 0.5), 0.0
-        else:
-            ticks = index * ticks_per_frame(nest.comp_rate)
-            position, scale, opacity = nest.placement.at(ticks)
-            anchor, rotation = nest.placement.anchor, nest.placement.rotation_at(ticks)
         # the inner canvas's pixels stand for (precomp / inner) precomp pixels, `divisor` of which make a preview pixel
         factor = (width / inner[0] / self.divisor, height / inner[1] / self.divisor)
-        placed, alpha = place(straight, canvas, position=position, anchor=anchor,
-                              scale=(scale[0] * factor[0], scale[1] * factor[1]), rotation=rotation, mask=mask)
-        return placed * np.float32(opacity), alpha * np.float32(opacity)
+        return placed_nest(self.project, nest, index, premultiplied, cover, canvas, factor)
 
     def display(self, index: int) -> np.ndarray:
         """Comp frame `index` at the preview size in the project's display encoding, what
@@ -244,7 +238,7 @@ class Preview:
         Drafts). `captures` are the frame's, made at the preview's scale."""
         assert 0 <= index < self.resolved.end, f"frame {index} is outside the comp (0 to {self.resolved.end - 1})"
         with self.lock:
-            frame = composite_alpha(self._layers(self.resolved, index, self.size, captures), self.size)[0]
+            frame = composite_alpha(self._layers(self.resolved, index, self.size, captures), self.size, self.project)[0]
         color.apply(self.view, frame)
         for overlay in self.resolved.overlays:
             if overlay.top and overlay.layer.id in captures:
@@ -252,6 +246,25 @@ class Preview:
                                               captures[overlay.layer.id], self.size, None, inline=False)
                 frame = np.ascontiguousarray(page + frame * (1 - page_alpha), dtype=np.float32)
         return frame
+
+    def veiled(self, layer_id: str, index: int, shots: list[tuple[int, bytes]]) -> tuple[np.ndarray, np.ndarray]:
+        """A graphics layer's coverage of each preview pixel on comp frame `index`, by its captures
+        there, and how much of each pixel the footage and precomps above it cover: what is written
+        behind somebody, and what hides it."""
+        names = [layer.id for layer in self.resolved.comp.layers]
+        above = {layer.id for layer in self.resolved.comp.layers[names.index(layer_id) + 1:]
+                 if layer.type in ("footage", "comp") and layer.blend is None}
+        overlay = next(one for one in self.resolved.overlays if one.layer.id == layer_id)
+        clear = np.ones((self.size[1], self.size[0], 1), np.float32)
+        with self.lock:
+            for cut in self.resolved.stack(index):
+                if cut.layer.id in above:
+                    clear *= 1 - self._layer(cut, index)[1]
+            for nest in self.resolved.nests_at(index):
+                if nest.layer.id in above:
+                    clear *= 1 - self._nest(nest, index, self.size)[1]
+        ink = page_layer(self.project, at_divisor(overlay, tuple(self.comp.size), self.divisor), shots, self.size, None, inline=False)[1]
+        return ink, 1 - clear
 
     def thumbnail(self, layer_id: str, height: int) -> np.ndarray:
         """A footage layer's first frame alone, placed as the comp places it, on black,
