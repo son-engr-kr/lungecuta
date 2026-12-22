@@ -15,7 +15,7 @@ from pydantic_core import PydanticUndefined
 
 from .. import activity
 from ..media import Project
-from ..project import find_project
+from ..project import find_project, nearest_project
 
 
 def print_json(data: Any) -> None:
@@ -44,6 +44,15 @@ def project_of(directory: Path | None) -> Project:
     project = Project.load(find_project(directory or Path.cwd()))
     _logged_in(project.directory)
     return project
+
+
+def project_if_any(directory: Path | None) -> Path | None:
+    """The same for a command that answers outside a project too (what lungecuta itself and
+    the person's library hold): the project's directory, or None where there is none."""
+    found = nearest_project(Path.cwd()) if directory is None else find_project(directory)
+    if found is not None:
+        _logged_in(found)
+    return found
 
 
 project_option = click.option(

@@ -20,7 +20,7 @@ IDLE_MINUTES = 10.0  # *proposed*: a longer gap is a break, not work
 
 _BY_COMMAND = {
     "import": "material", "detect": "material", "root": "material", "relink": "material", "beats": "material",
-    "clips": "material", "proxy": "material", "stabilize": "material",
+    "clips": "material", "proxy": "material", "stabilize": "material", "moments": "material", "study": "material",
     "licence": "material", "new-comp": "cutting", "framing": "cutting", "op graphic": "graphics", "op params": "graphics",
     "graphic": "graphics", "patch-card": "graphics", "patches": "graphics", "op grade": "grading",
     "op look": "grading", "op unlook": "grading", "op sfx": "audio", "op sound": "audio", "audio-check": "audio",
@@ -34,7 +34,7 @@ def stage_of(command: str, params: dict[str, Any]) -> str:
     """The stage a command or an editor operation belongs to."""
     if command in _BY_COMMAND:
         return _BY_COMMAND[command]
-    if command in ("still", "sheet", "scope"):
+    if command in ("still", "sheet", "scope", "subject"):
         # looking at a clip is choosing material; a comp's grade is looked at in the scope
         return "material" if params.get("key") or params.get("media") else "grading" if command == "scope" else "review"
     if command.startswith("op "):

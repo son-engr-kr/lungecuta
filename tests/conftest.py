@@ -34,6 +34,14 @@ def samples() -> dict[str, dict[str, Any]]:
     return resolved
 
 
+@pytest.fixture(autouse=True)
+def library(tmp_path_factory, monkeypatch):
+    """The person's library (techniques, taste) in a place of the test's own, never theirs."""
+    folder = tmp_path_factory.mktemp("library")
+    monkeypatch.setenv("LUNGECUTA_LIBRARY", str(folder))
+    return folder
+
+
 @pytest.fixture
 def cut_project(tmp_path):
     """A project with music, a clip and comp `main` (tests/clips.py)."""

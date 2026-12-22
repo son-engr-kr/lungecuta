@@ -41,7 +41,8 @@ from .cli.common import argv, parameter_name
 LONG_SIDE = 1568  # pixels: Anthropic's vision documentation scales a longer image down to this
 SKIPPED = {"serve", "mcp", "commands"}  # a server that never returns, this one, and what the tool list replaces
 READ_ONLY = {"still", "sheet", "scope", "framing", "status", "validate", "lint", "diff", "audio-check", "verify",
-             "flash", "detect", "guide", "schema", "changes", "patches", "fcpxml"}
+             "flash", "detect", "guide", "schema", "changes", "patches", "fcpxml", "subject",
+             "moments"}
 JSON_TYPES = {"integer": "integer", "float": "number", "boolean": "boolean"}
 
 

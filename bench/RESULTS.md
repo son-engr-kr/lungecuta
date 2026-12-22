@@ -1234,6 +1234,51 @@ frames and not on others; and a man whose face is covered is not a person until 
 a third of the frame comes in at once. A matte is for a plain figure clear of its background,
 and one used in an edit is looked at on every frame it is on.
 
+## Where a video cuts, and how unlike two shots are: `uv run python bench/shots_check.py VIDEO 0 4001`, `... 0 1500 --official transnetv2_pytorch.py`
+
+2026-12-22. lungecuta's TransNet V2 (`src/lungecuta/shots.py`, the published weights read from
+their TensorFlow checkpoint) against the authors' own PyTorch network at commit 85cef72 given
+the same weights: the largest difference is 0.0 on 130 frames of noise, on the film's first
+1500 frames and on 7 of them. Run at 1, 2, 3 and 5 windows at once it gives the same results,
+at 99, 148, 179 and 217 frames a second with a training run on eight of the machine's cores,
+and at 232, 375, 463 and 586 earlier the same day; the default is 3.
+
+In the film's first 4001 frames it finds 30 shots. The distance between Vision's feature prints
+(revision 2, 768 numbers) of the last frame before each of the 29 cuts and the first after it,
+and between the first and last frame inside each shot of over 12 frames:
+
+| quantile | 0 | 10 | 25 | 50 | 75 | 90 | 100 % |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| across a cut | 0.693 | 0.824 | 0.858 | 0.937 | 1.013 | 1.157 | 1.251 |
+| inside a shot | 0.048 | 0.179 | 0.249 | 0.396 | 0.694 | 0.847 | 1.084 |
+
+`lungecuta review` calls the two sides of a cut alike under 0.5: under every cut of this film,
+and over what a jump cut in one of its set-ups gives (0.30 to 0.33 in `jump-cut` put on the
+bridge shot). One film is little evidence for a line, so it is *proposed*, and `review` prints
+the distance of every cut.
+
+## Whether a study finds the cut under a transition: `uv run python bench/hidden_cuts.py PROJECT COMP...`
+
+2026-12-22, on comps of the film's shots at 960x540 and 24 frames a second, one for each
+technique, as `lungecuta op technique` puts it on with its default values, and a small edit with
+three of them on it. `sure` is the most TransNet V2 says within 4 frames of the cut.
+
+| on the cut | sure | what `study` makes of it |
+| --- | --- | --- |
+| nothing (the comps' other cuts, the same few in each) | 0.91 to 1.00 | counted |
+| zoom-punch, shake, flash, glitch, light-leak, match-cut | 0.86 to 1.00 | counted |
+| zoom-through | 0.90 | counted |
+| dissolve | 0.60 | counted |
+| spin | 0.50 | counted, by a hair |
+| whip, two of them | 0.27, 0.35 | named in `maybe_cuts` |
+| dip | 0.45 | counted twice, at the start and the end of the dip |
+| a jump cut inside one set-up | 0.00 | missed |
+
+`maybe_cuts` held one place that was no cut, the end of a flash, and was empty for the film's
+first 4001 frames (`lungecuta study` on the file: 30 shots, 38 s with a training run and two
+other jobs on the machine). One pair of shots a technique is little evidence: it shows where
+the network is weak and not how often.
+
 ## Motion blur of a layer's own movement: `uv run python bench/blur_cost.py`
 
 2026-12-22, with other jobs on the machine (load 7 to 14 on 15 cores), so only the ratios of the
@@ -1250,3 +1295,15 @@ corners go 400 pixels in one shutter: every placement made and added up, against
 One turned placement by torch's sampler in double precision against scipy's `map_coordinates`,
 which it replaced: 17 against 42 ms, and 69 against 172 ms, the same to 3e-8. In the editor's
 preview the worst frame of `whip` on a 960x540 comp went from 830 to 102 ms.
+
+## What `lungecuta study`, `moments` and `review` cost
+
+2026-12-22, from each command's entry in `cache/lungecuta/commands.jsonl`, starting Python
+included, with a training run on eight of the machine's cores: `study` of 63 s of 1920x800
+WebM, 16.0 s (10.6 s earlier the same day); `moments` of a 229-frame clip with a 1280x534
+proxy, 4.3 and 5.7 s; `review` of a comp of 16 beats with one cut, 4.2 and 5.6 s, and of nine others
+between 3.2 and 13.6 s, three at a time. Edits of about 10 s took longer, with more running beside
+them: 15.9 and 21.6 s for one of 231 frames with a person's matte in its last third, and 22.9 to
+48.0 s, four times, for another. Nearly all of it is the preview drawing the frames (83 s of drawing
+in four threads, for 27 s of a 31 s review); a frame with a matte takes about 0.13 s once macOS
+has loaded Vision, which the first one waits 3 to 4 s for.
