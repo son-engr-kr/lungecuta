@@ -443,10 +443,10 @@ macOS 15.4), not the RIFE network M6 planned; mattes of people and subjects, and
 **Evidence.** Neither has weights to fetch, licence or pin (D10). The frame-rate conversion
 takes half floats of any range, so it runs on the working space's codes with no
 display-rendered copy; it came nearer the frame left out than a linear mix by 0.5 to 8.8 dB on
-seven parts of a film, on 75 of 84 frames, in about 40 ms a frame at 960x400; and it repeats
-to within 8 samples of a million by half a ten-bit code, once its two frames are given with their
-mean taken off (as they are, a busy GPU now and then made a frame too light or too dark as a
-whole). Vision's mattes take 17 to 52 ms, come
+seven parts of a film, on 75 of 84 frames; and it repeats to within a few samples of a million by
+less than a ten-bit code, given what [06-editing.md](06-editing.md#frames-between-frames) does
+around it: left to itself it tears bright saturated lights, and holds something of the frames made
+before. Vision's mattes take 17 to 52 ms, come
 out the same twice, are clean on a plain figure and come and go in a dark or crowded picture
 (`bench/RESULTS.md`).
 

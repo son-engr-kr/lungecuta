@@ -1,5 +1,6 @@
 """How a comp frame picks its source (06-editing.md, Frames between frames): held steps, the footage's
 own blur over the shutter, and frames made between two by flow."""
+import itertools
 import json
 from dataclasses import replace
 from fractions import Fraction
@@ -9,12 +10,17 @@ import pytest
 from click.testing import CliRunner
 
 from clips import comp_json, put_comp
-from lungecuta import flow, ops
+from lungecuta import color, flow, ops
+from lungecuta.apple import pixels
 from lungecuta.cli import main
 from lungecuta.comp import load_comp, resolve
-from lungecuta.compose import blended, captured, compose, frame_at, overlay_pages, raw_layers
+from lungecuta.compose import blended, captured, compose, frame_at, layer_frame, overlay_pages, raw_layers
 from lungecuta.media import Project
+from lungecuta.project import DEFAULT_COLOR as COLOR
 from lungecuta.render import READ_AHEAD_BYTES, read_ahead
+
+FOLD = flow.Fold(color.cpu_processor(COLOR.config, COLOR.working, COLOR.linear),
+                 color.cpu_processor(COLOR.config, COLOR.linear, COLOR.working))
 
 
 def cut_with(project_dir, **layer):
@@ -119,11 +125,21 @@ def test_a_shutter_open_past_the_clips_end_is_refused(cut_project):
 def test_the_frames_averaged_are_averaged_in_linear_light(cut_project):
     project, resolved, cut = cut_with(cut_project, time={"speed": 4}, motion_blur={"shutter_deg": 360, "footage": True})
     _, sharp, _ = cut_with(cut_project)
-    from lungecuta.compose import layer_frame
-
     frames = [layer_frame(project, sharp.cuts[0], k).frame for k in (4, 5, 6, 7)]
     by_hand = blended(project, [(frame, 0.25) for frame in frames])
     np.testing.assert_allclose(layer_frame(project, cut, 1).frame, by_hand, atol=1e-6)
+
+
+def test_a_ramps_moments_are_each_made_between_their_own_two_frames(cut_project):
+    project, _, cut = cut_with(cut_project, time={"speed": 0.9}, retime="flow",
+                               motion_blur={"shutter_deg": 360, "footage": True, "samples": 4})
+    _, sharp, _ = cut_with(cut_project)
+    source = lambda k: layer_frame(project, sharp.cuts[0], k).frame
+    for index in (3, 5):
+        assert len({below for below, _, _ in cut.tweens(index)}) == 2  # the shutter is open over a source frame
+        one_by_one = [(next(flow.between(source(below), source(below + 1), [phase], FOLD)), weight)
+                      for below, phase, weight in cut.tweens(index)]
+        np.testing.assert_allclose(layer_frame(project, cut, index).frame, blended(project, one_by_one), atol=1 / 1023)
 
 
 def every_frame(project, resolved):
@@ -163,13 +179,88 @@ def test_flow_makes_the_frame_between_two(cut_project):
     xs = np.arange(256, dtype=np.float32)
     ys = np.arange(144, dtype=np.float32)[:, None]
     bump = lambda x: np.repeat((0.2 + 0.5 * np.exp(-((xs - x) ** 2 + (ys - 72) ** 2) / 200))[..., None], 3, 2)
-    middle = flow.between(bump(100), bump(108), 0.5)
+    middle, = flow.between(bump(100), bump(108), [0.5], FOLD)
     mixed = (bump(100) + bump(108)) / 2
     error = lambda frame: float(np.abs(frame - bump(104)).max())
     assert error(middle) < error(mixed) / 3
     row = middle[72, :, 0] - 0.2
     assert float((row * xs).sum() / row.sum()) == pytest.approx(104, abs=0.5)
-    np.testing.assert_allclose(flow.between(bump(100), bump(108), 0.5), middle, rtol=0, atol=2 ** -11)  # the same again
+    again = list(flow.between(bump(100), bump(108), [0.25, 0.5, 0.75], FOLD))  # and among others, the same
+    np.testing.assert_allclose(again[1], middle, rtol=0, atol=2 ** -11)
+    assert [round(float(((frame[72, :, 0] - 0.2) * xs).sum() / (frame[72, :, 0] - 0.2).sum())) for frame in again] == [102, 104, 106]
+
+
+class AsTheyAre:
+    """Frames given to macOS without folding their dark side."""
+
+    def __call__(self, frame):
+        return frame
+
+    undo = __call__
+
+
+@pytest.mark.parametrize("sources", [(8, 9), (8, 8)])
+def test_flow_makes_the_same_frame_whatever_it_made_before(cut_project, sources):
+    """A session of macOS's keeps something of the first pictures it was given: after a flat one, these
+    pairs came out hundreds of ten-bit codes from the frames it makes of them alone."""
+    project, resolved, _ = cut_with(cut_project)
+    pair = [layer_frame(project, resolved.cuts[0], k).frame for k in sources]
+    assert pair[0].min() < -10  # the clip's saturated colours lie far outside the working space
+    alone, = flow.between(*pair, [0.9067], FOLD)
+    flat = np.full_like(alone, 0.3)
+    list(flow.between(flat, flat, [0.5], FOLD))
+    after, = flow.between(*pair, [0.9067], FOLD)
+    assert np.abs(FOLD(after) - FOLD(alone)).max() * 1023 < 0.5  # as they came from macOS, in half floats
+
+
+def lights(moved):
+    """Three lights of one S-Gamut3.Cine primary each, near the most S-Log3 holds, on a dark ground."""
+    y, x = np.mgrid[0:270, 0:480]
+    codes = np.full((270, 480, 3), 0.2, np.float32) + 0.05 * np.sin((x - 4 * moved) / 25)[..., None]
+    for across, down, primary in ((100, 70, 2), (300, 135, 0), (170, 200, 1)):
+        lit = np.clip(1.5 - np.hypot((x - across - 12 * moved) / 40, (y - down) / 10), 0, 1)[..., None]
+        colour = np.full(3, 95 / 1023)
+        colour[primary] = 0.94
+        codes = codes * (1 - lit) + colour * lit
+    codes = np.ascontiguousarray(codes, np.float32)
+    color.apply(color.input_processor(COLOR, "S-Log3 S-Gamut3.Cine"), codes)
+    return codes
+
+
+def test_flow_keeps_a_bright_saturated_light_whole():
+    """Its codes are far under black in the other channels, and given those macOS tears the picture around it."""
+    def shown(frame):
+        frame = np.ascontiguousarray(frame.copy())
+        color.apply(color.view_processor(COLOR.config, COLOR.working, COLOR.display, COLOR.view), frame)
+        return np.clip(frame, 0, 1)
+
+    before, real, after = (lights(moved) for moved in (0, 0.5, 1))
+    assert before.min() < -3
+    torn = lambda fold: int((np.abs(shown(*flow.between(before, after, [0.5], fold)) - shown(real)).max(-1) > 0.1).sum())
+    assert torn(FOLD) * 10 < torn(AsTheyAre())
+
+
+def test_the_dark_side_is_folded_about_black_and_back():
+    def grey(light):
+        codes = np.full((1, 1, 3), light, np.float32)
+        color.apply(color.cpu_processor(COLOR.config, COLOR.linear, COLOR.working), codes)
+        return codes[0, 0]
+
+    for light in (0.001, 0.05, 1.0, 5.0):
+        np.testing.assert_allclose(FOLD(grey(-light)), 2 * FOLD.black - grey(light), atol=1e-6)
+        np.testing.assert_array_equal(FOLD(grey(light)), grey(light))
+    codes = np.linspace(-45, 1.2, 3 * 5000, dtype=np.float32).reshape(50, 100, 3)
+    kept = codes.copy()
+    folded = FOLD(codes)
+    np.testing.assert_array_equal(codes, kept)  # the frame is somebody else's too
+    assert folded.min() > -0.7 and (np.diff(folded.ravel()) > 0).all()
+    np.testing.assert_allclose(FOLD.undo(folded), codes, rtol=2e-5, atol=1e-6)
+
+
+def test_a_linear_working_space_is_not_folded():
+    fold = flow.Fold(*[color.cpu_processor(COLOR.config, COLOR.linear, COLOR.linear)] * 2)
+    codes = np.linspace(-3, 3, 300, dtype=np.float32).reshape(10, 10, 3)
+    np.testing.assert_allclose(fold(codes), codes, atol=1e-7)
 
 
 @pytest.mark.parametrize("speed", [1 / 6, 1 / 7, 1 / 12, 2 / 15])
@@ -181,26 +272,44 @@ def test_flow_takes_a_moment_a_hair_before_a_frame_as_that_frame(cut_project, sp
     assert sum(phase == 0 for _, phase, _ in made) >= 2  # the first, and one a whole number of frames in
 
 
-def test_flow_is_given_two_frames_whose_mean_is_nothing():
-    """What macOS carries over from the frames before is by their mean: theirs is put back after."""
-    given = []
+@pytest.mark.parametrize("wrong, makings", [({}, 2), ({1: 0.1}, 3), ({2: 0.1}, 4), ({1: np.inf}, 3), ({1: np.inf, 2: np.inf}, 4)])
+def test_a_frame_is_kept_once_it_was_made_twice_in_a_row_alike(monkeypatch, wrong, makings):
+    """On a busy GPU macOS now and then makes a frame wrong as a whole, and right when asked again."""
+    real, done = flow.Session.make, []
 
-    class Told(flow.Session):
-        def __init__(self):
-            pass
+    def make(self, given, made, phases):
+        rows = real(self, given, made, phases)
+        done.append(phases)
+        with pixels(made[0], np.float16, 4, write=True) as out:
+            out[..., :3] += wrong.get(len(done), 0)
+        rows[0] += wrong.get(len(done), 0)
+        return rows
 
-        def made(self, before, after, phase, less):
-            given.append((before - less, after - less))
-            return (before + after) / 2
+    ramp = np.linspace(0.1, 0.6, 256, dtype=np.float32)[None, :, None].repeat(144, 0).repeat(3, 2)
+    right = list(flow.between(ramp, ramp, [0.25, 0.75], FOLD))
+    monkeypatch.setattr(flow.Session, "make", make)
+    for frame, expected in zip(flow.between(ramp, ramp, [0.25, 0.75], FOLD), right, strict=True):
+        np.testing.assert_allclose(frame, expected, rtol=0, atol=2 ** -10)
+    assert len(done) == makings
 
-    light = np.random.default_rng(3).random((2, 8, 12, 3), np.float32) + np.array([0.1, 0.4, 2.0], np.float32)
-    Told().between(light[0], light[1], 0.5)
-    np.testing.assert_allclose(np.mean(given[0], axis=(0, 1, 2)), 0, atol=1e-6)
+
+def test_a_frame_made_otherwise_every_time_is_refused(monkeypatch):
+    makings = itertools.count()
+    monkeypatch.setattr(flow.Session, "make", lambda self, given, made, phases: np.full((1, 2, 2, 3), next(makings) / 10))
+    ramp = np.linspace(0.1, 0.6, 256, dtype=np.float32)[None, :, None].repeat(144, 0).repeat(3, 2)
+    with pytest.raises(AssertionError, match="otherwise each of 6 times"):
+        list(flow.between(ramp, ramp, [0.5], FOLD))
+
+
+def test_an_older_macos_is_told_what_to_use_instead(monkeypatch):
+    monkeypatch.setattr("lungecuta.apple.macos", lambda: (14, 5))
+    with pytest.raises(AssertionError, match="retime flow needs macOS 15.4 or later, and this is 14.5; retime blend mixes"):
+        flow.Session((256, 144))
 
 
 def test_flow_keeps_codes_outside_the_display_range(cut_project):
     ramp = np.linspace(-0.2, 1.6, 256, dtype=np.float32)[None, :, None].repeat(144, 0).repeat(3, 2)
-    out = flow.between(ramp, ramp, 0.5)
+    out, = flow.between(ramp, ramp, [0.5], FOLD)
     assert out.min() < -0.15 and out.max() > 1.55
 
 

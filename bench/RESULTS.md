@@ -1177,38 +1177,121 @@ frame left out, on the display's codes, the mean of 12.
 
 | part, seconds in | flow | blend | hold | flow the best of the three |
 | --- | --- | --- | --- | --- |
-| engines, 10 | 27.18 | 26.67 | 23.83 | 5 of 12 |
-| two people on a bridge, 27 | 38.63 | 35.50 | 32.49 | 12 |
-| robots, 63 | 42.79 | 41.75 | 39.16 | 12 |
-| a city, 70 | 44.04 | 42.25 | 36.30 | 12 |
+| engines, 10 | 27.20 | 26.67 | 23.83 | 5 of 12 |
+| two people on a bridge, 27 | 38.60 | 35.50 | 32.49 | 12 |
+| robots, 63 | 42.76 | 41.75 | 39.16 | 12 |
+| a city, 70 | 44.03 | 42.25 | 36.30 | 12 |
 | a hand-held shot past a rope, 100 | 34.44 | 32.29 | 29.84 | 10 |
-| a rope up close, 104 | 44.78 | 37.66 | 33.63 | 12 |
-| a room, 128 | 39.87 | 31.11 | 28.09 | 12 |
+| a rope up close, 104 | 44.80 | 37.66 | 33.63 | 12 |
+| a room, 128 | 39.91 | 31.11 | 28.09 | 12 |
 
 So flow is nearer the real frame than a mix by 0.5 to 8.8 dB, and not on every frame: on the
-engines, large and close and crossing one another, the mix or the held frame was as near or
-nearer on seven of twelve.
-PSNR says how near a frame is and not how it looks: a mix is soft with two outlines, a failed
-flow is torn. It took 38 to 63 ms a frame with two of these running at once and other work on
-the machine.
+engines, large and close and crossing one another, the mix or the held frame was as near or nearer
+on seven of twelve. PSNR says how near a frame is and not how it looks: a mix is soft with two
+outlines, a failed flow is torn.
 
-Each frame was made twice, in two runs of the whole table. 8 and 3 of the 84 pairs differed, in
-at most 8 samples of 1,152,000 and by at most 0.44 ten-bit codes on the display; the others were
-the same to the bit. So a render with flow is repeatable to that and no further, and the tests
-allow it.
+Each frame was made twice, each time in a session of its own (below). 2 of the 84 pairs differed,
+in at most 3 samples of 1,152,000 and by at most 0.66 ten-bit codes on the display; the others
+were the same to the bit. So a render with flow is repeatable to that and no further, and the
+tests allow it.
 
-### What one frame leaves for the next: `uv run python bench/flow_carry.py`
+### Frames that held something of others: `uv run python bench/flow_carry.py 300 4`
 
-2026-12-22. The two frames go to macOS with their mean taken off, and it is put back after. Given
-as they are, on a GPU busy with other work (load 14 to 28), macOS made 7 of 13,173 frames too
-light or too dark as a whole: the one looked at was off by about 0.10 of the working space, 100
-ten-bit codes, the difference between the mean of the pair before it and its own. That is a flash
-of one frame, and with the mean taken off none of 8,027 had one in the same test. That was a script
-of a review, not kept; this one asks the same thing. On a quieter machine it did not catch the
-fault: 0 of 7,546 and 0 of 1,901 as they are, 0 of 4,864 and 0 of 2,215 with the mean off. So what
-is shown is that the fault exists, that it was not seen again with the mean off, and that taking
-the mean off costs nothing in nearness: the table above, made with it, is within 0.04 dB of the
-one made without. It adds about 8 ms a frame (30 to 33 ms before, 38 to 42 after, two running).
+2026-12-22. Flow was first made in one session of macOS's kept for all frames, each made once. A
+frame then depended on more than its two source frames, in two ways, found by a render whose frame
+was 202 ten-bit codes from its own still. Ten pictures at 256x144, from very dark to wider than
+the display, soft, noisy, starry, flat and black, asked for in random order by four processes at
+once:
+
+| | one session kept, made once | lungecuta's |
+| --- | --- | --- |
+| frames | 28,718 | 11,090 |
+| off by more than a code, and still when made again | 8,499 | 0 |
+| off by more than a code, and right when made again | 11 | 0 |
+| made more than twice, the first two not alike | | 1 |
+
+- **For good.** What a session was given before changes what it makes of some pictures, however
+  often they are asked for again: here the ones called wide, noise and stars (2,907 of 2,908,
+  2,835 of 2,836, 2,757 of 2,758), and none of the others. Ordinary footage hardly shows it: on
+  four frames of the film and two of the S-Log3 sample, after a flat or a faintly noisy picture,
+  0.12 codes at most. With lights like those below put into a frame of the sample, the whole frame
+  moved at 1920x1080 after the noisy one, by up to 519 codes, and not at 3840x2160.
+- **For once.** On a busy GPU macOS now and then puts a frame back together with the mean of the
+  one before it, one number for all three channels: the whole frame too light or too dark. Very
+  wide pictures took over its contrast too, by factors of 0.93 to 1.07. In a session of its own a
+  frame has none before it, and yet one of 6,709 made there, each once, held infinities.
+
+So each pair of source frames gets a session of its own, and its frames are kept once macOS has
+made them twice in a row alike. Three other ways were tried and left. With the pair's mean taken
+off, the contrast of the frame before still came through. With every pair brought to one small
+spread, one kept session was right on 931 calls over 28 pictures, and wrong on 18 of 423 with more
+fields of stars among them. And a kept session given one fixed picture first, any of eight, was
+off on the same three pictures as without. What this section says of the sample, of contrasts, of
+infinities and of the three ways is from scripts not kept.
+
+### Bright saturated lights: `uv run python bench/flow_lights.py 960 540`, `... 1920 1080`
+
+2026-12-22. A made picture, not footage: five lights, each of one S-Gamut3.Cine primary, moving
+over a soft dark ground, at three levels in S-Log3 codes. PSNR in dB near the lights against the
+real frame half way, and the pixels there off by more than a tenth of the display's range (torn).
+
+| size | lights at | codes in the working space | as they are | folded | blend | torn: as they are | folded | blend |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 960x540 | 0.60 | -0.16 to 0.52 | 52.9 | 53.1 | 50.8 | 0 | 0 | 0 |
+| 960x540 | 0.75 | -0.63 to 0.66 | 50.4 | 50.5 | 45.2 | 36 | 17 | 276 |
+| 960x540 | 0.94 | -3.5 to 0.84 | 32.0 | 49.0 | 41.8 | 3,440 | 59 | 502 |
+| 1920x1080 | 0.60 | -0.16 to 0.52 | 59.6 | 59.6 | 56.3 | 0 | 0 | 0 |
+| 1920x1080 | 0.75 | -0.63 to 0.66 | 52.9 | 53.7 | 53.6 | 65 | 25 | 31 |
+| 1920x1080 | 0.94 | -3.5 to 0.84 | 30.1 | 51.2 | 51.3 | 15,278 | 153 | 130 |
+
+Given the working space's codes as they are, macOS tears the picture around the brightest lights:
+under black they run on in a straight line, to -3.5 here. With the dark side folded about black
+(`flow.Fold`) it does not, and nothing is lost on the dimmer ones. Whether a lamp in the person's
+footage reaches such codes is not known: the lowest code in two frames of the S-Log3 sample was
+-0.38.
+
+### How long flow takes: `uv run python bench/flow_speed.py 960 540`, `... 1920 1080`, `... 3840 2160 9`
+
+2026-12-22, nothing else running. Comp frames a second, of one moment and of 8 (a ramp whose
+footage blur averages 8), made for one caller (the editor, a still) and for many (a render's
+workers):
+
+| size | moments | callers | one session kept, made once | lungecuta's |
+| --- | --- | --- | --- | --- |
+| 960x540 | 1 | 1 | 45.4 | 13.4 |
+| 960x540 | 1 | 15 | 46.3 | 27.8 |
+| 960x540 | 8 | 1 | 5.7 | 9.5 |
+| 960x540 | 8 | 15 | 5.8 | 23.0 |
+| 1920x1080 | 1 | 1 | 25.5 | 9.8 |
+| 1920x1080 | 1 | 15 | 24.6 | 22.9 |
+| 1920x1080 | 8 | 1 | 3.0 | 5.5 |
+| 1920x1080 | 8 | 15 | 3.2 | 15.0 |
+| 3840x2160 | 1 | 1 | 6.9 | 3.3 |
+| 3840x2160 | 1 | 8 | 6.6 | 9.2 |
+| 3840x2160 | 8 | 1 | 0.9 | 1.4 |
+| 3840x2160 | 8 | 8 | 0.9 | 3.4 |
+
+A session's start and macOS's own part of making some moments of one pair, in ms, and the most
+memory the whole run took, in MB:
+
+| size | start, none open | one open | 1 moment | 2 | 4 | 8 | memory |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 960x540 | 847 | 44 | 22 | 24 | 25 | 22 | 404 |
+| 1920x1080 | 816 | 45 | 22 | 24 | 28 | 36 | 1,116 |
+| 3840x2160 | 1403 | 66 | 64 | 71 | 86 | 112 | 3,128 |
+
+A session starts many times sooner while another of its size is open, so the next is always
+started ahead; and 8 moments in one call take less than twice as long as one, so the moments of a
+comp frame between the same two source frames are made together. That pays for making each frame
+twice, in a session of its own: at 1920x1080 a render's plain slow motion comes at 22.9 frames a
+second against 24.6, and its ramps 4.7 times as fast. The editor pays for it on plain slow motion,
+13.4 frames a second against 45.4 at 960x540, once a frame, since it keeps the frames it has
+shown. Starting two or three sessions ahead instead of one hardly made it faster (a script not
+kept).
+
+Whole renders of a 3 s comp at 1920x1080 from the film, to `web-h264`, before and after: a
+`slow-motion` at 50 % took 4.2 and 4.5 s, a `speed-ramp` with its 8 moments a frame 22.2 and 7.6
+s.
 
 ## Mattes: `uv run python bench/mattes_check.py VIDEO OUT_DIR NAME@SECONDS...`
 

@@ -203,16 +203,29 @@ them as `floor`, `nearest-neighbor`, `frame-blending` and `optical-flow`):
 
 `flow` is macOS's own, not the RIFE network first planned here (D18): it needs no weights,
 takes half floats of any range, so the working space's codes go in and come out without a
-display-rendered copy, and makes a 960x400 frame in about 40 ms (`src/lungecuta/flow.py`). The
-two neighbours are submitted as unrelated frames and with their mean taken off, which is put back
-after: given as they are, macOS on a busy GPU now and then made a frame too light or too dark as
-a whole, by what the frames before had left. So a frame depends on its two neighbours and the
-moment only, but for a few samples in a million that come out half a ten-bit code apart. Against
-frames of a film left out and made again it came nearer than `blend` by 0.5 to
-8.8 dB, on 75 of 84 frames; large close things crossing one another are where it fails, by
-tearing (`bench/RESULTS.md`, Frames made between two). It is still to be compared with
-Resolve's free-version Optical Flow (Enhanced Better) on the user's own ramps, fast motion
-with occlusion among them, before it is called final quality.
+display-rendered copy (`src/lungecuta/flow.py`). Against frames of a film left out and made again
+it came nearer than `blend` by 0.5 to 8.8 dB, on 75 of 84 frames; large close things crossing one
+another are where it fails, by tearing (`bench/RESULTS.md`, Frames made between two). It is still
+to be compared with Resolve's free-version Optical Flow (Enhanced Better) on the user's own ramps,
+fast motion with occlusion among them, before it is called final quality.
+
+Three things are done around macOS's part, each for a fault measured there:
+
+- The dark side of the working space's curve is folded about black on the way in and unfolded after:
+  under black a log curve runs on as a straight line, and macOS tore the picture around a bright
+  saturated light, whose codes go to -3 and less.
+- The frames between two neighbours are made in a session of macOS's of their own: what a session
+  was given before changed what it made of noisy, starry and very wide pictures.
+- A frame is kept once macOS has made it twice in a row alike, to two steps of a half float on every
+  eighth row, and the render stops after six that are not: on a busy GPU it now and then took one
+  frame's mean for another's, and a frame came out too light or too dark as a whole.
+
+So a frame depends on its two neighbours and the moment only, but for a few samples in a million that
+come out within a ten-bit code, and a render shows the frame its still showed. The moments a ramp's
+blur averages are made in one call for each two neighbours, so in a render at 1920x1080 a ramp's
+frames are made 4.7 times as fast as by one session making each once, and plain slow motion's about as
+fast. The editor, which makes one frame at a time, makes 13 a second of plain slow motion at 960x540
+where one session kept made 45: under a comp's 24 the first time it plays, and kept once made.
 
 ### Held pictures
 

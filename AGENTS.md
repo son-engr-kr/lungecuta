@@ -463,6 +463,10 @@ describes.
   opacities multiplied, stops added, the widest acting shutter holding; `exposure` one value a
   frame after the grade; the `cut` anchor on the first frame at or after its time (*proposed*,
   `docs/design/03-project-format.md`, M2's part of styles).
+- Frames between frames made with the dark side of the working space folded about black, each pair's
+  in a session of its own, and kept once two makings in a row agree to two steps of a half float on
+  every eighth row, given up after six; three sessions at work at once, and at most 8 moments a call
+  within 256 MiB (*proposed*, `docs/design/06-editing.md`, Frames between frames).
 - Held pictures (`step`) with the shutter as degrees of the whole held time; the footage's own
   blur reading at most 4 GiB of frames ahead; added light by coverage, an added page taking its
   place in the stack and not drawn live; a mirrored layer's seam up to a pixel off under a
@@ -551,9 +555,12 @@ Each is labelled where it is cited; collected here so none is mistaken for a fac
   the mattes change with macOS (one version measured)
 - whether `review`'s thresholds part good cuts from bad ones: they were set on one film and nine
   small comps
-- why macOS's frame-rate conversion now and then rounds a few samples another way (3 and 8 of 84
-  frames in two runs), and what in it carries the mean of earlier frames over on a busy GPU, which
-  lungecuta avoids by giving it frames whose mean is nothing (`bench/RESULTS.md`)
+- why macOS's frame-rate conversion now and then rounds a few samples another way (2 of 84
+  frames), and what in it holds on to the pictures a session was given before and, on a busy GPU, to
+  the mean of the last one; lungecuta makes each pair's frames in a session of their own and keeps
+  them once made twice alike, which needs no answer to either (`bench/RESULTS.md`)
+- whether any lamp in the person's footage has codes as far under black as those flow tore the
+  picture around, before the dark side was folded (made lights only, `bench/flow_lights.py`)
 - how often a study misses a cut: it does under a whip and at a jump inside one set-up, seen on
   one or two of each (`bench/RESULTS.md`)
 - which licence PyAV's wheel is under: it calls its FFmpeg libraries LGPL v3 but ships

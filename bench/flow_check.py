@@ -29,6 +29,7 @@ into = color.inverse_view_processor(COLOR.config, COLOR.working, COLOR.display, 
 out = color.view_processor(COLOR.config, COLOR.working, COLOR.display, COLOR.view)
 light = color.cpu_processor(COLOR.config, COLOR.working, COLOR.linear)
 back = color.cpu_processor(COLOR.config, COLOR.linear, COLOR.working)
+fold = flow.Fold(light, back)
 
 
 def through(processor, frame: np.ndarray) -> np.ndarray:
@@ -61,13 +62,13 @@ results = []
 for name, seconds in (place.split("@") for place in sys.argv[2:]):
     real = frames(Path(sys.argv[1]), float(seconds))
     working = [through(into, frame) for frame in real]
-    flow.between(working[0], working[1], 0.5)  # the first opens the session
+    list(flow.between(working[0], working[1], [0.5], fold))  # the first session takes longer to start
     took, by, again = [], {"flow": [], "blend": [], "hold": []}, {"pairs": 0, "samples": 0, "codes": 0.0}
     for k in range(1, FRAMES - 1, 2):
         began = time.perf_counter()
-        made = flow.between(working[k - 1], working[k + 1], 0.5)
+        made, = flow.between(working[k - 1], working[k + 1], [0.5], fold)
         took.append(time.perf_counter() - began)
-        second = flow.between(working[k - 1], working[k + 1], 0.5)
+        second, = flow.between(working[k - 1], working[k + 1], [0.5], fold)
         if differing := int(np.count_nonzero(made != second)):
             apart = float(np.abs(through(out, made) - through(out, second)).max()) * 1023
             again = {"pairs": again["pairs"] + 1, "samples": max(again["samples"], differing), "codes": max(again["codes"], round(apart, 2))}

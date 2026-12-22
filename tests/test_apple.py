@@ -9,13 +9,15 @@ def test_workers_starting_together_all_find_what_they_need():
     script = """
 import threading, numpy as np
 from concurrent.futures import ThreadPoolExecutor
-from lungecuta import flow, mattes
+from lungecuta import color, flow, mattes
+from lungecuta.project import DEFAULT_COLOR as c
+fold = flow.Fold(color.cpu_processor(c.config, c.working, c.linear), color.cpu_processor(c.config, c.linear, c.working))
 start = threading.Barrier(12)
 codes = np.random.default_rng(0).random((72, 128, 3)).astype(np.float32)
 def work(k):
     start.wait()
     if k % 2:
-        return flow.between(codes, codes[::-1].copy(), 0.5)
+        return next(flow.between(codes, codes[::-1].copy(), [0.5], fold))
     return mattes.find("subject" if k % 4 else "person", codes)
 with ThreadPoolExecutor(12) as pool:
     done = [f.result() for f in [pool.submit(work, k) for k in range(12)]]

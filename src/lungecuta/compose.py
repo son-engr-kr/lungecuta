@@ -111,7 +111,7 @@ def shown(project: Project, cut: Cut, index: int, sources: Iterable[tuple[np.nda
     rotated as the file says, the mattes it needs found, and through the layer's grade.
     Renders, checks and the preview all come through here."""
     if cut.retime == "flow":
-        sources = flow.tweened(cut, index, (frame for frame, _ in sources))
+        sources = flow.tweened(cut, index, (frame for frame, _ in sources), flow.Fold(*_linear(project), threads))
     # oriented first, so a grade's windows sit in the frame as shown (the operations are
     # per pixel and do not care)
     frame = np.ascontiguousarray(oriented(blended(project, sources, threads), cut.record.probe.video.rotation))
