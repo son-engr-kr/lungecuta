@@ -1,0 +1,28 @@
+{
+  "id": "dip",
+  "name": "Dip through black",
+  "family": "transition",
+  "on": "cut",
+  "takes": ["footage"],
+  "looks": "The picture goes down to black and comes up as another place: a full stop between two sentences.",
+  "use": "Between chapters: the end of one part and the start of the next, where the music breathes.",
+  "avoid": "Inside a sequence, where it says that something ended when nothing did.",
+  "words": ["fade to black", "dip to black", "blackout", "chapter"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long the dip takes, black on the cut",
+      "default": "1s",
+      "origin": "by eye"
+    }
+  },
+  "steps": [{"op": "transition", "kind": "dip", "layers": ["{=before}", "{=after}"], "length": "{=length}"}],
+  "check": [
+    "lungecuta sheet {=comp} --every f:4 --from {=pos(at, part(length, -0.6))} --to {=pos(at, part(length, 0.6))}",
+    "lungecuta lint {=comp}"
+  ],
+  "fails": [
+    "It feels like the piece is over: shorten it, or keep a sound running through the black.",
+    "Something bright turns green or pink halfway: a clip imported as `display` has its highlights brought back through the output view, and they do not fade evenly. Cut straight there, or cover the cut with `flash`."
+  ]
+}

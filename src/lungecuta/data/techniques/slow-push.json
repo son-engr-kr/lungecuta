@@ -1,0 +1,69 @@
+{
+  "id": "slow-push",
+  "name": "Slow push",
+  "family": "camera",
+  "on": "shot",
+  "takes": ["footage", "comp", "graphics"],
+  "looks": "The frame creeps closer all through the shot; nobody sees it move, and everybody leans in.",
+  "use": "Under a face, a photograph, a still landscape, a held note; to keep a static shot alive and to say that something is coming. A direction below 1 draws back and leaves someone alone.",
+  "avoid": "Over a camera that already moves, and the same push on every shot in a row.",
+  "words": ["ken burns", "creep", "dolly in", "zoom in slowly", "photo", "pull back"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "the size at the end, as a ratio to the size at the start; under 1 draws back",
+      "default": 1.06,
+      "min": 0.3,
+      "max": 3,
+      "origin": "past projects"
+    },
+    "drift": {
+      "type": "pair",
+      "about": "how far it moves meanwhile, fractions of the frame across and down",
+      "default": [0, 0],
+      "origin": "by eye"
+    }
+  },
+  "let": {"start_at": "{=max(1, 1 / amount)}", "from_here": "{=opens(layer)}", "over": "{=until(layer) if frame(until(layer)) == end(layer) else frames(end(layer))}"},
+  "steps": [
+    {
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "scale",
+      "at": "{=from_here}",
+      "value": "{=scaled(layer, start_at)}"
+    },
+    {
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "scale",
+      "at": "{=over}",
+      "value": "{=scaled(layer, start_at * amount)}"
+    },
+    {
+      "if": "{=drift != [0, 0]}",
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "position",
+      "at": "{=from_here}",
+      "value": ["{=placed(layer)[0]}", "{=placed(layer)[1]}"]
+    },
+    {
+      "if": "{=drift != [0, 0]}",
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "position",
+      "at": "{=over}",
+      "value": ["{=placed(layer)[0] + drift[0]}", "{=placed(layer)[1] + drift[1]}"]
+    }
+  ],
+  "check": [
+    "lungecuta still {=comp} --at {=from_here}",
+    "lungecuta still {=comp} --at {=pos(over, 'f:-1')}",
+    "{='lungecuta framing ' + comp + ' ' + layer if kind(layer) == 'footage' else None}"
+  ],
+  "fails": [
+    "It is seen as a zoom: the shot is short for this amount; about a hundredth a second goes unnoticed.",
+    "The clip's edge comes in: a drift larger than the push gives room for."
+  ]
+}

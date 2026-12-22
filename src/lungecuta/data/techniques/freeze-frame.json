@@ -1,0 +1,61 @@
+{
+  "id": "freeze-frame",
+  "name": "Freeze frame",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The picture stops dead on one instant, jumps a little closer, and then life goes on from there.",
+  "use": "To say: this, remember this. On a peak, a face, a joke; with a name or a line of text over it; on a stab in the music.",
+  "avoid": "On a frame with motion blur or closed eyes: look at the frame before you stop on it.",
+  "words": ["still", "pause", "stop", "record scratch", "hold"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long it stands still",
+      "default": "{='b:2' if on_grid else '1s'}",
+      "origin": "by eye"
+    },
+    "punch": {
+      "type": "number",
+      "about": "how much closer it jumps, as a ratio; 1 for none",
+      "default": 1.08,
+      "min": 1,
+      "max": 3,
+      "origin": "by eye"
+    },
+    "stops": {
+      "type": "number",
+      "about": "a flash as it stops, in stops of light; 0 for none",
+      "default": 1.5,
+      "min": 0,
+      "max": 6,
+      "origin": "by eye"
+    }
+  },
+  "must": [{"that": "{=whole(length) > 1}", "says": "{=length} is one frame, and nobody sees a picture stop for that: a longer length"}],
+  "styles": [
+    {
+      "id": "freeze-punch",
+      "name": "Freeze, a step closer",
+      "anchor": "cut",
+      "tracks": {
+        "scale": [
+          {"at": "f:0", "v": "{=punch}"},
+          {"at": "f:{=whole(length) - 1}", "v": "{=punch * 1.02}"}
+        ],
+        "exposure": [{"at": "f:0", "v": "{=stops}"}, {"at": "0.13s", "v": 0}]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "speed", "layer": "{=layer}", "speed": 0, "from": "{=at}", "to": "{=pos(at, length)}"},
+    {"op": "style", "layer": "{=layer}", "style": "freeze-punch", "at": "{=at}"}
+  ],
+  "check": [
+    "lungecuta still {=comp} --at {=pos(at, 'f:4')}",
+    "lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-2')} --to {=pos(at, 'f:4')}"
+  ],
+  "fails": [
+    "The frame is ugly: move --at by a frame or two, or slip the shot, until the instant is sharp and the eyes are open."
+  ]
+}

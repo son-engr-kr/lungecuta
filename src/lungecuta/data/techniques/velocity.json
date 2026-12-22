@@ -1,0 +1,115 @@
+{
+  "id": "velocity",
+  "name": "Velocity edit",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The shot breathes with the music: it leaps on every beat and floats between them, all in one take.",
+  "use": "For dancing, sport, cars and fan edits on a track with a hard, even beat: one flowing shot in place of many cuts.",
+  "avoid": "On speech, on shots without movement, and on music whose beat is soft.",
+  "needs": ["movement through the whole shot", "footage: `beats` beats at the mean of the two speeds"],
+  "words": ["velocity", "smooth", "beat sync", "fan edit", "amv", "flow"],
+  "params": {
+    "count": {
+      "type": "integer",
+      "about": "how many beats it goes on for",
+      "default": 4,
+      "min": 1,
+      "max": 128,
+      "origin": "by eye"
+    },
+    "fast": {
+      "type": "number",
+      "about": "the speed on the beat, 1 as shot",
+      "default": 2.2,
+      "min": 0,
+      "max": 20,
+      "origin": "by eye"
+    },
+    "slow": {
+      "type": "number",
+      "about": "the speed between beats",
+      "default": 0.35,
+      "min": 0,
+      "max": 4,
+      "origin": "by eye"
+    },
+    "fall": {
+      "type": "number",
+      "about": "the share of a beat it takes to slow down",
+      "default": 0.45,
+      "min": 0.05,
+      "max": 0.9,
+      "origin": "by eye"
+    },
+    "retime": {
+      "type": "choice",
+      "about": "how the frames between the clip's own are made: flow follows the movement, blend mixes two, nearest repeats",
+      "choices": ["flow", "blend", "nearest"],
+      "default": "flow"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur of the clip's own movement, as a shutter in degrees; 0 leaves the clip as shot",
+      "default": 180.0,
+      "min": 0,
+      "max": 720,
+      "origin": "red"
+    },
+    "samples": {
+      "type": "integer",
+      "about": "moments averaged for that blur",
+      "default": 6,
+      "min": 2,
+      "max": 64,
+      "origin": "by eye"
+    }
+  },
+  "must": [
+    {
+      "that": "{=on_grid}",
+      "says": "it runs on the beats, and there are none at {=at}: give the comp music whose beats were found (lungecuta beats), or use speed-ramp"
+    }
+  ],
+  "styles": [
+    {
+      "id": "velocity",
+      "name": "Velocity {=fast} to {=slow}",
+      "anchor": "beat",
+      "tracks": {
+        "speed": [
+          {
+            "repeat": "k",
+            "times": "{=count}",
+            "items": [
+              {"at": "b:{=k}", "v": "{=fast}", "ease": "in"},
+              {"at": "b:{=k + fall}", "v": "{=slow}", "ease": "out"},
+              {"at": "b:{=k + 0.92}", "v": "{=slow}"}
+            ]
+          },
+          {"at": "b:{=count}", "v": 1.0, "ease": "in"}
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "style", "layer": "{=layer}", "style": "velocity", "at": "{=at}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "shutter", "value": "{=shutter}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "footage_blur", "value": true},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "samples", "value": "{=samples}"},
+    {"op": "set", "layer": "{=layer}", "prop": "retime", "value": "{=retime}"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every b:0.25 --from {=at} --to {=pos(at, beats(min(count, 4)))}"],
+  "fails": [
+    "Nothing seems to leap: the movement in the shot is too small or runs against the beat; slip the shot so that its accents fall on beats (action-on-the-beat).",
+    "It is refused for want of source: lower fast or count, or start earlier in the clip.",
+    "A ramp that was on the shot is gone: a shot has one speed track, and the last put on takes its place; split the shot and put one on each part."
+  ],
+  "sources": [
+    {
+      "name": "red",
+      "url": "https://www.red.com/red-101/shutter-angle-tutorial",
+      "says": "near 180 degrees is the usual film look; a wider shutter smears more"
+    }
+  ]
+}

@@ -4,7 +4,8 @@ usable and has its proxy, each group with its keys and length, so a shoot of hun
 clips stays short; music with its tempo and whether its licence is recorded; photos), its comps (size, rate, length, layers by type, markers,
 transitions), how many editor changes the agent has not seen yet (`lungecuta changes` would
 list them), the renders in the cache with whether each still matches its comp and media,
-and the references studied. Nothing is changed: the journal cursor stays where
+what the person likes (their `taste.md`, whole, the project's and the one of all their
+projects) and the references studied. Nothing is changed: the journal cursor stays where
 it is.
 """
 from __future__ import annotations
@@ -16,6 +17,7 @@ from typing import Any
 
 from . import journal, music
 from .comp import load_comp, resolve
+from .craft import taste
 from .files import content_hash
 from .ticks import parse_rate
 from .media import Project, load_record
@@ -130,5 +132,6 @@ def status(project: Project) -> dict[str, Any]:
         "comps": _comps(project),
         "unseen_editor_changes": len(unseen),
         "renders": _renders(project),
+        "taste": taste(project.directory)["taste"],
         "studies": list(kept(project.directory)),
     }

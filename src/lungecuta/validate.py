@@ -1,6 +1,6 @@
 """`lungecuta validate`, Phase 0's part: every project file against its schema, every original
-found and unchanged since import, every comp resolved to frames with its picture effects, and every
-layer's grade built (docs/design/03-project-format.md#validation). The first problem stops it with its
+found and unchanged since import, every comp resolved to frames with its picture effects, every
+layer's grade built and every technique of the project's own read (docs/design/03-project-format.md#validation). The first problem stops it with its
 message, as every `lungecuta` command does."""
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from . import fx, grade
 from .comp import load_comp, resolve
 from .media import Project, load_record, music_wav, original
 from .schema.media import ColorDecided, TimeDecided
+from .techniques import FOLDER, card
 
 
 def validate(project: Project) -> dict[str, Any]:
@@ -39,4 +40,7 @@ def validate(project: Project) -> dict[str, Any]:
             "sounds": len(resolved.sounds),
             "beats": None if resolved.grid is None else len(resolved.grid.times),
         })
-    return {"valid": True, "media": len(keys), "undecided": undecided, "comps": comps}
+    own = sorted(path.stem for path in (project.directory / FOLDER).glob("*.json"))
+    for name in own:
+        card(name, project.directory)
+    return {"valid": True, "media": len(keys), "undecided": undecided, "comps": comps, "techniques": own}

@@ -13,6 +13,7 @@ from .comp import CompFile
 from .media import MediaRecord
 from .project import ColorSettings, ProjectFile, RootsFile
 from .style import StyleFile
+from .technique import Technique
 
 # file name under schema/ -> model
 SCHEMAS: dict[str, type[BaseModel]] = {
@@ -21,6 +22,7 @@ SCHEMAS: dict[str, type[BaseModel]] = {
     "media.schema.json": MediaRecord,
     "comp.schema.json": CompFile,
     "style.schema.json": StyleFile,
+    "technique.schema.json": Technique,
 }
 
 
@@ -29,4 +31,4 @@ def schema_text(model: type[BaseModel]) -> str:
 
 
 __all__ = ["SCHEMAS", "ColorSettings", "CompFile", "MediaRecord", "ProjectFile", "RootsFile", "StyleFile",
-           "schema_text"]
+           "Technique", "schema_text"]

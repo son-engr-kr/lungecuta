@@ -1,0 +1,51 @@
+{
+  "id": "riser-into-hit",
+  "name": "Riser into a hit",
+  "family": "sound",
+  "on": "comp",
+  "looks": "A sound climbs under the last bar and breaks off into one big hit exactly on the drop.",
+  "use": "Into a drop, a reveal, a title; where the picture jumps and the music alone does not carry it.",
+  "avoid": "Before every section. One riser promises one arrival.",
+  "needs": ["a riser and a hit imported with lungecuta import --sound"],
+  "words": ["impact", "boom", "whoosh", "build up", "transition sound", "cinematic hit", "sfx"],
+  "params": {
+    "hit": {"type": "media", "about": "the hit; its steepest rise lands on the moment"},
+    "riser": {
+      "type": "media",
+      "about": "the riser; its loudest point lands on the moment",
+      "optional": true
+    },
+    "hit_gain": {
+      "type": "number",
+      "about": "the hit's level in dB",
+      "default": -3.0,
+      "min": -60,
+      "max": 12,
+      "origin": "by eye"
+    },
+    "riser_gain": {
+      "type": "number",
+      "about": "the riser's level in dB",
+      "default": -8.0,
+      "min": -60,
+      "max": 12,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {"op": "place", "media": "{=hit}", "at": "{=at}", "anchor": "rise", "gain": "{=hit_gain}"},
+    {
+      "if": "{=riser != None}",
+      "op": "place",
+      "media": "{=riser}",
+      "at": "{=at}",
+      "anchor": "peak",
+      "gain": "{=riser_gain}"
+    }
+  ],
+  "check": ["lungecuta audio-check {=comp} --from {=pos(at, '-1s')} --to {=pos(at, '1s')}"],
+  "fails": [
+    "The hit is lost under the music: duck the music for a moment (lungecuta op duck), or take silence-before-the-drop first; louder is the last thing to try.",
+    "It drags after the hit: the riser's tail runs on; give it a fade out, or a riser that stops dead."
+  ]
+}

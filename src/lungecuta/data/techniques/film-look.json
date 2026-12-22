@@ -1,0 +1,98 @@
+{
+  "id": "film-look",
+  "name": "Film look",
+  "family": "look",
+  "on": "whole",
+  "looks": "Highlights glow a little red at their edges, a fine grain lives in the picture and the corners fall away: the softness of a print.",
+  "use": "To take the digital edge off clean footage and to hold shots from different cameras together. After the grade, never in place of one.",
+  "avoid": "At full strength on everything: grain and glow that are noticed are too much. Not on screen recordings.",
+  "words": ["grain", "halation", "kodak", "vintage", "cinematic", "analog", "35mm", "vignette"],
+  "params": {
+    "to": {"type": "position", "about": "where it ends; the end of the comp when absent", "optional": true},
+    "strength": {
+      "type": "number",
+      "about": "all of it together, as a ratio",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 4,
+      "origin": "by eye"
+    },
+    "grain": {
+      "type": "number",
+      "about": "the grain's standard deviation at mid grey, in display code values",
+      "default": 0.022,
+      "min": 0,
+      "max": 0.3,
+      "origin": "by eye"
+    },
+    "glow": {
+      "type": "number",
+      "about": "the glow around highlights",
+      "default": 0.25,
+      "min": 0,
+      "max": 2,
+      "origin": "by eye"
+    },
+    "corners": {
+      "type": "number",
+      "about": "how much the corners darken, 0 to 1",
+      "default": 0.18,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "seed": {
+      "type": "integer",
+      "about": "another number is another grain",
+      "default": 1,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {
+      "if": "{=glow > 0}",
+      "op": "effect",
+      "effect": {
+        "type": "halation",
+        "threshold": 0.72,
+        "knee": 0.2,
+        "width": 0.012,
+        "core": 0.5,
+        "colour": [1.0, 0.32, 0.12],
+        "strength": "{=glow * strength}",
+        "from": "{=at if frame(at) > 0 else None}",
+        "to": "{=to}"
+      }
+    },
+    {
+      "if": "{=corners > 0}",
+      "op": "effect",
+      "effect": {
+        "type": "vignette",
+        "amount": "{=min(1, corners * strength)}",
+        "inner": 0.45,
+        "power": 2.0,
+        "from": "{=at if frame(at) > 0 else None}",
+        "to": "{=to}"
+      }
+    },
+    {
+      "if": "{=grain > 0}",
+      "op": "effect",
+      "effect": {
+        "type": "grain",
+        "amount": "{=grain * strength}",
+        "size": 0.0007,
+        "edges": 0.35,
+        "seed": "{=seed}",
+        "from": "{=at if frame(at) > 0 else None}",
+        "to": "{=to}"
+      }
+    }
+  ],
+  "check": ["lungecuta still {=comp} --at {=at}"],
+  "fails": [
+    "The file grows or the grain turns to blocks after upload: grain is hard to compress; lower it.",
+    "Skin glows red: the highlights on it are over the threshold; lower glow."
+  ]
+}

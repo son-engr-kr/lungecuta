@@ -57,8 +57,9 @@ Run each step and check it before the next, and tell the person what each downlo
    ```
 
 5. `lungecuta setup` fetches, once, what lungecuta needs beside its Python packages (the
-   pinned ffmpeg build, Playwright's headless Chromium, Gyroflow, the beat model and the
-   voice-over model, Kokoro-82M, 354 MB; each otherwise fetched on first use) and writes
+   pinned ffmpeg build, Playwright's headless Chromium, Gyroflow, the beat model, the model
+   that finds a video's cuts, TransNet V2, 30 MB, and the voice-over model, Kokoro-82M, 354 MB;
+   each otherwise fetched on first use) and writes
    the lungecuta skill for Claude Code
    (`~/.claude/skills/lungecuta/`) and Codex (`~/.agents/skills/lungecuta/`).
 6. `lungecuta doctor` prints `"ok": true`. A check that fails says what to run.
@@ -85,11 +86,33 @@ Codex reads the project's config once you trust the project when it asks.
 Without MCP the agent runs `lungecuta` in a shell: every command prints one JSON object, and
 `lungecuta commands` describes them all.
 
+## Techniques, taste and a second look
+
+An agent can run every command here and still make something dull, so lungecuta also gives it
+something to draw on ([docs/design/11-craft.md](docs/design/11-craft.md)):
+
+- **Techniques.** 47 editing moves it can find by what you call them and put on in one edit:
+  speed ramps, whips, match cuts, a title behind a person, step printing, a drop with a silence
+  before it. Ask for one ("text behind me on the drop"), or `lungecuta techniques`.
+- **Craft notes.** Short notes on pace, cuts, music, type, colour and the rest, which it reads
+  before it decides something.
+- **Your taste.** What you say of a draft ("hold the last shot longer") is kept in `taste.md`
+  and read before the next edit, for this project or for all of them. It is a text file: write
+  in it yourself if you like. It wins over the notes.
+- **Videos you like.** Give it one (`lungecuta study FILE`) and it measures how that is cut: its
+  pace, how it sits on its music, its light and movement, a sheet of every shot.
+- **A second look.** Before it shows you an edit, `lungecuta review` goes through it cut by cut
+  for what a viewer would stumble over, and beside a video you like with `--like`.
+
+You can add to all of it: a technique, a note or a page of yours in the project, or in your
+library for every project, stands in for lungecuta's of the same name. None of this tells
+whether a video moves anyone. That is still yours to say.
+
 ## Phase 0 tools
 
 ```
-lungecuta setup                            fetch the pinned ffmpeg, the headless Chromium, Gyroflow, the beat
-                                           and voice models; write the skill for Claude Code and Codex
+lungecuta setup                            fetch the pinned ffmpeg, the headless Chromium, Gyroflow, the beat,
+                                           voice and shot models; write the skill for Claude Code and Codex
 lungecuta doctor                           whether this machine has what lungecuta needs, and what to run
 lungecuta init DIR                         a new project, with AGENTS.md and CLAUDE.md for a coding agent
 lungecuta guide [--write]                  that guide, printed or brought up to date in a project
@@ -104,7 +127,7 @@ lungecuta import FILES --root NAME         media records: colour and time decisi
                                            TIFF) their header, shown as graphics pages show images
 lungecuta detect FILE                      the colour-space decision without importing
 lungecuta exclude KEY... --note TEXT       clips left out of the edit, kept imported (--undo)
-lungecuta new-comp NAME --music KEY ...    a new comp (size, rate, end), its music at 0s giving the beat grid
+lungecuta new-comp NAME --music KEY ...    a new comp (size, rate, end), its music giving the beat grid
 lungecuta clips                            the imported footage at a glance, a tile a clip
 lungecuta levels KEY [--every b:1|0.5s]    a song's level bar by bar, or a clip's sound, with a chart
 lungecuta repeats KEY...                   where a clip shot slower than a frame begins each new image
@@ -125,10 +148,20 @@ lungecuta verify FILE --comp COMP ...      the deliverable checked against its c
 lungecuta flash FILE                       WCAG 2.2's general flash threshold on a render
 lungecuta graphic PAGE ...                 a web page rendered to ProRes 4444 with alpha
 lungecuta patch-card DIR ... / lungecuta patches  a card of known colours, and reading an export back at it
-lungecuta op OP COMP ...                   an edit operation: place, cut, graphic, sfx, move, trim, slip, slide,
-                                           roll, ripple-delete, split, snap, key, unkey, move-key, set,
-                                           remap, speed, style, unstyle, look, unlook, grade, masks,
+lungecuta op OP COMP ...                   an edit operation: place, cut, hit, graphic, sfx, move, trim, slip,
+                                           slide, roll, ripple-delete, split, isolate, duplicate, stack,
+                                           delete, snap, key, unkey, move-key, set, remap, speed, style,
+                                           unstyle, look, unlook, grade, effect, uneffect, masks,
                                            transition, untransition, sound, duck, bed, captions
+lungecuta op technique COMP NAME --at P    an editing technique put on as one edit
+lungecuta op batch COMP --ops JSON         several operations as one edit, all of them or none
+lungecuta techniques [WORDS] / technique NAME  the editing techniques there are, and one whole
+lungecuta craft [TOPIC]                    notes on what makes an edit good
+lungecuta taste [--add TEXT]               what you like, in your words, kept and read before an edit
+lungecuta study VIDEO                      a finished video taken apart: pace, music, light, movement
+lungecuta moments KEY                      where a clip has its action, its calm and its loud hits
+lungecuta subject COMP --at P              the faces, people and things in a frame, and where the eye goes
+lungecuta review COMP [--like NAME]        an edit gone through cut by cut before you see it
 lungecuta stages --comp COMP               the time the edit took by stage, from the log of every command
 lungecuta changes                          what the editor wrote since the agent last asked, and what is on
                                            its screen: the playhead, the selection, the range marked with I and O

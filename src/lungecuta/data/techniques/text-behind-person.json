@@ -1,0 +1,137 @@
+{
+  "id": "text-behind-person",
+  "name": "Text behind a person",
+  "family": "layer",
+  "on": "shot",
+  "looks": "Big type stands in the room behind the person, who walks in front of it and covers parts of the letters.",
+  "use": "For a title, a place, a name, one big word: a shot with one person clear of the background and empty space around the head.",
+  "avoid": "With small type or a sentence (what is covered cannot be read), in crowds, and with hair or props that melt into the background.",
+  "needs": ["macOS 12 or later, for finding the person", "a shot in which the person stands clear of the background"],
+  "words": ["text behind subject", "depth text", "3d text", "title behind", "occlusion", "sandwich"],
+  "params": {
+    "text": {"type": "text", "about": "the words; a line break is \\n"},
+    "css": {
+      "type": "text",
+      "about": "the look of the type, as CSS over the page's own: #words is the block, .line a line, .piece a piece",
+      "default": "",
+      "origin": "by eye"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "who": {
+      "type": "choice",
+      "about": "who is found on each frame: the people, or whatever stands out from its background",
+      "choices": ["person", "subject"],
+      "default": "person"
+    },
+    "motion": {
+      "type": "choice",
+      "about": "how the words come in",
+      "choices": ["rise", "fade", "blur", "slam", "drop", "type"],
+      "default": "rise"
+    },
+    "by": {
+      "type": "choice",
+      "about": "what comes in one after another",
+      "choices": ["letter", "word", "line"],
+      "default": "letter"
+    },
+    "gap": {
+      "type": "span",
+      "about": "the time from one piece to the next",
+      "default": "0.04s",
+      "origin": "by eye"
+    },
+    "enter": {
+      "type": "span",
+      "about": "how long each piece takes to come in",
+      "default": "0.5s",
+      "origin": "by eye"
+    },
+    "fit": {
+      "type": "pair",
+      "about": "how much of the frame the words fill at most, as [width, height]; up to 0.88 across keeps clear of the edges televisions and apps cover",
+      "default": [0.88, 0.6],
+      "origin": "by eye"
+    },
+    "place": {
+      "type": "pair",
+      "about": "how far the words are moved from the middle, fractions of the frame across and down",
+      "default": [0, -0.08],
+      "origin": "by eye"
+    },
+    "feather": {
+      "type": "number",
+      "about": "how soft the edge between the person and the type is, a fraction of the frame's height",
+      "default": 0.003,
+      "min": 0,
+      "max": 0.1,
+      "origin": "by eye"
+    },
+    "grow": {
+      "type": "number",
+      "about": "how far past the person's edge the front copy reaches, a fraction of the frame's height; more hides a flicker along the edge, and more of the word",
+      "default": 0,
+      "min": -0.1,
+      "max": 0.1,
+      "origin": "by eye"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "must": [
+    {
+      "that": "{=frame(over) - frame(at) >= (pieces(text, by) - 1) * in_frames(gap) + in_frames(enter)}",
+      "says": "the words ({=pieces(text, by)} by {=by}, one every {=gap}) are not all in before {=over}: a shorter gap, a longer stretch of the shot, or fewer of them"
+    }
+  ],
+  "pages": ["words.html"],
+  "steps": [
+    {"op": "duplicate", "layer": "{=layer}", "as": "all"},
+    {"op": "isolate", "layer": "$all", "from": "{=at}", "to": "{=over}", "alone": true, "as": "front"},
+    {"op": "masks", "layer": "$front", "masks": [{"shape": "{=who}", "feather": "{=feather}", "grow": "{=grow}"}]},
+    {
+      "op": "graphic",
+      "page": "graphics/words.html",
+      "at": "{=at}",
+      "to": "{=over}",
+      "as": "words",
+      "params": {
+        "text": "{=text}",
+        "by": "{=by}",
+        "motion": "{=motion}",
+        "times": [0, "{=in_frames(gap) / rate}"],
+        "enter": "{=in_frames(enter) / rate}",
+        "fit": "{=fit}",
+        "css": "{=css}"
+      }
+    },
+    {
+      "if": "{=place != [0, 0]}",
+      "op": "set",
+      "layer": "$words",
+      "prop": "position",
+      "value": ["{=0.5 + place[0]}", "{=0.5 + place[1]}"]
+    },
+    {"op": "stack", "layer": "$words", "above": "{=layer}"},
+    {"op": "stack", "layer": "$front", "above": "$words"}
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:6 --from {=at} --to {=over}",
+    "lungecuta still {=comp} --at {=pos(over, 'f:-2')}"
+  ],
+  "fails": [
+    "The letters show through an arm or between fingers, or eat into the hair: raise feather a little; if the person is missed on some frames, choose a part of the shot where they stand clear.",
+    "In a dark or crowded picture parts come and go from one frame to the next (a sleeve, a blanket, somebody behind): lay out every frame of it, not every sixth, and take a plainer shot.",
+    "The word stands in front of the person too: nobody was found; try who subject, or another shot.",
+    "The word cannot be read: the person covers too much of it (lungecuta review names the letters lost); move it with place, or use a shorter word.",
+    "A near-white word flickers where somebody moves in front of it, enough to fail lungecuta flash: give it a darker colour (css) and raise grow, both.",
+    "The front copy pops at a dissolve: end the technique (to) before the transition begins.",
+    "The person sees no words in the editor: it does not draw a page under footage; show them a still or a draft render."
+  ],
+  "sources": [
+    {
+      "name": "capcut-behind",
+      "url": "https://www.capcut.com/resource/how-to-put-text-behind-a-person-in-capcut",
+      "says": "text behind a person as three layers: the clip, the text, and the clip again cut to the person"
+    }
+  ]
+}

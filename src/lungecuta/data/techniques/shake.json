@@ -1,0 +1,140 @@
+{
+  "id": "shake",
+  "name": "Impact shake",
+  "family": "camera",
+  "on": "shot",
+  "takes": ["footage", "comp", "graphics"],
+  "looks": "The frame is hit: it jumps about hard and is still again within half a second.",
+  "use": "On the heaviest hit of a section, with a boom, a landing, a door. Together with a flash or a punch it reads as force.",
+  "avoid": "Lightly and often: a little shake everywhere is a bad tripod.",
+  "words": ["camera shake", "earthquake", "impact", "boom", "bass", "rumble"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "how far it jumps at most, as a fraction of the frame's height",
+      "default": 0.024,
+      "min": 0,
+      "max": 0.5,
+      "origin": "past projects"
+    },
+    "turn": {
+      "type": "number",
+      "about": "how far it tips at most, in degrees",
+      "default": 0.7,
+      "min": 0,
+      "max": 20,
+      "origin": "by eye"
+    },
+    "length": {
+      "type": "span",
+      "about": "how long it takes to die away",
+      "default": "0.45s",
+      "origin": "by eye"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur of it, as a shutter in degrees; 0 for none",
+      "default": 180.0,
+      "min": 0,
+      "max": 720,
+      "origin": "red"
+    },
+    "seed": {
+      "type": "integer",
+      "about": "another number is another shake",
+      "default": 1,
+      "origin": "by eye"
+    },
+    "times": {
+      "type": "integer",
+      "about": "how many times, one every `every`",
+      "default": 1,
+      "min": 1,
+      "max": 256,
+      "origin": "by eye"
+    },
+    "every": {
+      "type": "span",
+      "about": "the time from one to the next",
+      "default": "{='b:1' if on_grid else '0.5s'}",
+      "origin": "by eye"
+    }
+  },
+  "let": {"n": "{=max(2, whole(length))}"},
+  "must": [
+    {
+      "that": "{=times == 1 or frame(pos(at, part(every, times - 1))) < end(layer)}",
+      "says": "shake {=times}, one every {=every}, is past the end of {=layer} (f:{=end(layer)}): give fewer, or put the rest on the shots after it"
+    }
+  ],
+  "styles": [
+    {
+      "id": "shake",
+      "name": "Shake {=amount}",
+      "anchor": "cut",
+      "tracks": {
+        "position": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [
+              {
+                "at": "f:{=k}",
+                "v": [
+                  "{=noise(seed, 3 * k) * amount / aspect * (1 - k / n) ** 2}",
+                  "{=noise(seed, 3 * k + 1) * amount * (1 - k / n) ** 2}"
+                ]
+              }
+            ]
+          }
+        ],
+        "rotation": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [
+              {
+                "at": "f:{=k}",
+                "v": "{=noise(seed, 3 * k + 2) * turn * (1 - k / n) ** 2}"
+              }
+            ]
+          }
+        ],
+        "shutter_deg": [{"at": "f:0", "v": "{=shutter}"}, {"at": "f:{=n}", "v": "{=shutter}"}]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "repeat": "k",
+      "times": "{=times}",
+      "items": [
+        {
+          "op": "style",
+          "layer": "{=layer}",
+          "style": "shake",
+          "at": "{=pos(at, part(every, k)) if k else at}"
+        }
+      ]
+    },
+    {
+      "if": "{=kind(layer) != 'graphics'}",
+      "op": "set",
+      "layer": "{=layer}",
+      "prop": "edges",
+      "value": "mirror"
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-1')} --to {=pos(at, 'f:8')}"],
+  "fails": [
+    "It looks like a fault in the file: it needs the sound of the hit under it.",
+    "Text in the shot cannot be read: put the text on a layer of its own and leave it still."
+  ],
+  "sources": [
+    {
+      "name": "red",
+      "url": "https://www.red.com/red-101/shutter-angle-tutorial",
+      "says": "near 180 degrees is the usual film look; a wider shutter smears more"
+    }
+  ]
+}

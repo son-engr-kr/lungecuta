@@ -1,0 +1,45 @@
+{
+  "id": "sounds-on-cuts",
+  "name": "A sound on every cut",
+  "family": "sound",
+  "on": "whole",
+  "looks": "Each cut has a small sound of its own, never the same one twice in a row, so the pictures feel as if they had weight.",
+  "use": "In quick passages with quiet or sparse music: whooshes, clicks, shutters, cloth.",
+  "avoid": "Loud, thin or all alike, and over busy drums: there it is clutter.",
+  "needs": ["two or more sounds imported with lungecuta import --sound (not seven)"],
+  "words": ["sfx", "whoosh", "foley", "sound design", "click"],
+  "params": {
+    "sounds": {"type": "list", "about": "the sounds' media keys; neighbours differ"},
+    "to": {"type": "position", "about": "where it ends; the end of the comp when absent", "optional": true},
+    "gain": {
+      "type": "number",
+      "about": "their level in dB",
+      "default": -14.0,
+      "min": -60,
+      "max": 12,
+      "origin": "by eye"
+    },
+    "anchor": {
+      "type": "choice",
+      "about": "which point of a sound lands on the cut",
+      "choices": ["rise", "peak", "start"],
+      "default": "rise"
+    }
+  },
+  "steps": [
+    {
+      "op": "sfx",
+      "sounds": "{=sounds}",
+      "on": "cuts",
+      "from": "{=at}",
+      "to": "{=to}",
+      "gain": "{=gain}",
+      "anchor": "{=anchor}"
+    }
+  ],
+  "check": ["lungecuta audio-check {=comp}"],
+  "fails": [
+    "They are heard as sounds and not felt with the cut: lower gain until you miss them when they are off.",
+    "They fall just after the cuts: use anchor peak for whooshes, which build before their loudest point."
+  ]
+}

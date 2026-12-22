@@ -1,0 +1,65 @@
+{
+  "id": "clones",
+  "name": "Clones",
+  "family": "layer",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "One person is in the frame several times at once, each doing something else.",
+  "use": "For play and for showing work: one person as the whole team, the steps of a move side by side.",
+  "avoid": "With a camera that moves at all, and when the moments overlap in the frame.",
+  "needs": [
+    "a clip from a tripod, in which the person is in a different place at each moment",
+    "macOS 12 or later, for finding the person"
+  ],
+  "words": ["duplicate person", "multiplicity", "twin", "sequence photo"],
+  "params": {
+    "moments": {
+      "type": "list",
+      "about": "how far each further one is in the clip from the shot itself, as spans of source time: [\"4.5s\", \"9s\"] (negative is earlier)"
+    },
+    "who": {
+      "type": "choice",
+      "about": "who is found on each frame: the people, or whatever stands out from its background",
+      "choices": ["person", "subject"],
+      "default": "person"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "feather": {
+      "type": "number",
+      "about": "how soft their edges are, a fraction of the frame's height",
+      "default": 0.004,
+      "min": 0,
+      "max": 0.1,
+      "origin": "by eye"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "first"},
+    {
+      "repeat": "k",
+      "times": "{=len(moments)}",
+      "items": [
+        {"op": "duplicate", "layer": "$first", "as": "clone{=k}"},
+        {"op": "slip", "layer": "$clone{=k}", "by": "{=in_clip(layer, moments[k])}"},
+        {
+          "op": "masks",
+          "layer": "$clone{=k}",
+          "masks": [{"shape": "{=who}", "feather": "{=feather}"}]
+        }
+      ]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:12 --from {=at} --to {=over}"],
+  "fails": [
+    "A clone's shadow is missing or cut off: the mask finds the person, not the shadow; stand them apart when shooting, or use an ellipse mask (lungecuta op masks).",
+    "Two of them touch: choose other moments."
+  ],
+  "sources": [
+    {
+      "name": "nofilmschool-clone",
+      "url": "https://nofilmschool.com/2018/04/watch-learn-how-duplicate-objects-simple-cloning-trick-premiere-pro",
+      "says": "one person several times in a locked-off shot, each take masked in"
+    }
+  ]
+}

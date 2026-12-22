@@ -1,0 +1,50 @@
+{
+  "id": "step-printing",
+  "name": "Step printing",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "Smeared pictures held a moment each: the crowd streams past in streaks while the time of day stays the same. Dreamlike, drunk, lonely.",
+  "use": "At night, in crowds, neon and traffic, around someone who stands still; in a passage that is a feeling more than an event.",
+  "avoid": "In daylight detail, on faces that must be read, and with a camera that shakes (everything smears).",
+  "words": ["chungking express", "wong kar-wai", "low shutter", "smear", "echo", "dream", "slow shutter"],
+  "params": {
+    "pictures": {
+      "type": "number",
+      "about": "how many different pictures a second",
+      "default": 8.0,
+      "min": 1,
+      "max": 30,
+      "origin": "editorskeys"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "how much of each held picture's time the smear covers, in degrees: 360 is all of it",
+      "default": 360.0,
+      "min": 1,
+      "max": 720,
+      "origin": "editorskeys"
+    }
+  },
+  "let": {"held": "{=max(2, round(rate / pictures))}"},
+  "steps": [
+    {"op": "set", "layer": "{=layer}", "prop": "step", "value": "{=held}"},
+    {"op": "set", "layer": "{=layer}", "prop": "shutter", "value": "{=shutter}"},
+    {"op": "set", "layer": "{=layer}", "prop": "footage_blur", "value": true}
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:1 --from {=at} --to {=pos(at, frames(held * 3))}",
+    "lungecuta still {=comp} --at {=at}"
+  ],
+  "fails": [
+    "It only stutters: nothing in the shot moves enough to smear; it needs movement across the frame.",
+    "Ghost edges in the smear: few source frames in each picture; a clip at a higher frame rate smears smoothly."
+  ],
+  "sources": [
+    {
+      "name": "editorskeys",
+      "url": "https://www.editorskeys.com/en-de/blogs/news/mastering-the-step-printing-effect-a-guide-for-filmmakers",
+      "says": "step printing in camera at a long shutter (24 fps at 1/8 s), or in post by holding frames at about 6 a second with an echo of them"
+    }
+  ]
+}

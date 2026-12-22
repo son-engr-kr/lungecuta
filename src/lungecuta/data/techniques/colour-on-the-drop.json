@@ -1,0 +1,61 @@
+{
+  "id": "colour-on-the-drop",
+  "name": "Colour on the drop",
+  "family": "look",
+  "on": "comp",
+  "looks": "Everything before the drop is grey, and on the drop the colour floods in.",
+  "use": "When the whole piece leads up to one moment: colour is held back so that it can be given.",
+  "avoid": "When the grey part runs long without reason, and twice in one piece.",
+  "words": ["black and white to colour", "desaturate", "reveal", "build", "colour reveal"],
+  "params": {
+    "since": {"type": "position", "about": "where the grey begins", "default": "0s", "origin": "by eye"},
+    "colour": {
+      "type": "number",
+      "about": "how much colour is left before the drop, 0 to 1",
+      "default": 0.0,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "contrast": {
+      "type": "number",
+      "about": "the contrast of the grey part, as a ratio",
+      "default": 1.08,
+      "min": 0.5,
+      "max": 2,
+      "origin": "by eye"
+    }
+  },
+  "let": {"run": "{=on_screen(frame(since), frame(at))}"},
+  "must": [{"that": "{=len(run) > 0}", "says": "no shot is on screen between {=since} and {=at}: there is no colour to hold back"}],
+  "styles": [
+    {
+      "id": "held-back",
+      "name": "Colour held back",
+      "grade": [{"op": "primary", "saturation": "{=colour}", "contrast": "{=contrast}"}]
+    }
+  ],
+  "steps": [
+    {
+      "repeat": "k",
+      "times": "{=len(run)}",
+      "items": [
+        {
+          "if": "{=kind(run[k]) == 'footage'}",
+          "op": "isolate",
+          "layer": "{=run[k]}",
+          "from": "f:{=max(first(run[k]), frame(since))}",
+          "to": "f:{=min(end(run[k]), frame(at))}",
+          "as": "grey{=k}"
+        },
+        {"if": "{=kind(run[k]) == 'footage'}", "op": "look", "layer": "$grey{=k}", "look": "held-back"}
+      ]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:12 --from {=since} --to {=pos(at, 'f:24')}"],
+  "fails": [
+    "The drop looks no stronger: the first shot after it has little colour in it; put the most colourful one there.",
+    "Titles and graphics stay in colour: the look is on the footage; that is usually right.",
+    "A precomp before the drop stays in colour too: put the look on the shots inside it (lungecuta op look)."
+  ]
+}

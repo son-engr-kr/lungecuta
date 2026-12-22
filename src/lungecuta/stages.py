@@ -21,7 +21,8 @@ IDLE_MINUTES = 10.0  # *proposed*: a longer gap is a break, not work
 _BY_COMMAND = {
     "import": "material", "detect": "material", "root": "material", "relink": "material", "beats": "material",
     "clips": "material", "proxy": "material", "stabilize": "material", "moments": "material", "study": "material",
-    "licence": "material", "new-comp": "cutting", "framing": "cutting", "op graphic": "graphics", "op params": "graphics",
+    "licence": "material", "new-comp": "cutting", "framing": "cutting", "techniques": "cutting",
+    "technique": "cutting", "craft": "cutting", "op graphic": "graphics", "op params": "graphics",
     "graphic": "graphics", "patch-card": "graphics", "patches": "graphics", "op grade": "grading",
     "op look": "grading", "op unlook": "grading", "op sfx": "audio", "op sound": "audio", "audio-check": "audio",
     "voice": "audio",
@@ -39,7 +40,7 @@ def stage_of(command: str, params: dict[str, Any]) -> str:
         return "material" if params.get("key") or params.get("media") else "grading" if command == "scope" else "review"
     if command.startswith("op "):
         return "audio" if params.get("prop") in _AUDIO_PROPS else "cutting"
-    return "review"  # status, changes, lint, diff, validate: reading the project back
+    return "review"  # status, changes, review, lint, diff, validate, taste: reading the project and the person back
 
 
 def _when(text: str) -> float:

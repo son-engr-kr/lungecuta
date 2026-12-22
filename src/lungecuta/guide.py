@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .files import json_text, write_atomic
+from .library import BUILT_IN
 
 START = "<!-- lungecuta:guide start: written by lungecuta guide --write; edit outside these markers -->"
 END = "<!-- lungecuta:guide end -->"
@@ -66,6 +67,43 @@ time, and `lungecuta stages --comp COMP` gives the time the edit has taken by st
 (material, cutting, grading, graphics, audio, review, rendering); give it to the person
 when they ask how long the edit took.
 
+## Taste, craft and techniques
+
+You can run every command and still make something dull. These are for the choosing.
+
+- **Taste.** `lungecuta taste` is what this person likes, in their words (`status` prints it
+  too). It wins over everything below. When they react to a draft, keep what they said:
+  `lungecuta taste --add "the slow part can be longer" --about pace`, with `--everywhere` when
+  it holds for all their videos. Without any, ask what the video should feel like and what
+  they never want to see.
+- **Craft.** `lungecuta craft` lists short notes on editing. Read `lungecuta craft start` before
+  an edit, and the note on a thing before you decide it: `pace`, `cuts`, `music`, `motion`,
+  `frame`, `type`, `colour`, `sound`, `social`; `moods` turns a feeling into choices.
+- **A video they like.** `lungecuta study FILE` takes it apart: how long its shots are and how
+  that changes, how its cuts sit on its beats, its light, colour and movement, a sheet of
+  every shot. Look at its `maybe_cuts` on the sheet: a cut under a whip is named there and
+  not counted. Learn why it works; do not copy its frame numbers.
+- **Moments.** `lungecuta moments KEY` gives the frames where a clip has its action, its calm,
+  its camera moves and its loudest sounds, and `lungecuta subject COMP --at P --at P2` where the
+  faces are and where the eye goes, on both sides of a cut. `lungecuta op hit COMP LAYER
+  --moment f:140 --at b:16` puts a moment on a beat.
+- **Techniques.** `lungecuta techniques` lists {techniques} editing moves by what the viewer sees, and
+  finds one by the person's words (`lungecuta techniques text behind`). `lungecuta technique NAME`
+  says when it works, when it does not, what it needs and how it fails. `lungecuta op technique
+  COMP NAME --at P --params '{{...}}'` puts it on as one edit and prints the commands that check
+  it: run them and look. One that cannot work there is refused with what to give instead.
+  Where several layers are one picture (a cut-out over its shot), `--layer` says which it goes
+  on, and a dissolve goes on last. What it writes (styles, pages) belongs to the project, so
+  change it to suit this edit. A move of your own is a `techniques/NAME.json` written like the
+  others; `--show` prints what one would do, worth reading when it came from somebody else.
+  One used two or three times makes a style; ten make a demo reel.
+- **Review.** Before the person sees anything, `lungecuta review COMP` (`--like NAME` beside a
+  study) goes through it cut by cut and names what a viewer would stumble over. For each
+  signal, fix it or be able to say why it is meant.
+
+What none of this measures is whether it moves anyone. Show early, ask one question that
+watching can answer, and believe the person over the numbers.
+
 ## Every edit
 
 1. `lungecuta changes` before you edit: what the person did in the editor since you last asked.
@@ -75,7 +113,7 @@ when they ask how long the edit took.
 2. Prefer `lungecuta op OP COMP ...` (move, trim, slip, slide, roll, ripple-delete, split, snap,
    place, cut, hit, isolate, duplicate, stack, delete, graphic, params, captions, key, unkey, move-key, set,
    remap, speed, style, unstyle, grade, look, unlook, effect, uneffect, masks, transition,
-   untransition, sfx, sound, duck, bed, batch): the editor's own functions, written only if the
+   untransition, sfx, sound, duck, bed, technique, batch): the editor's own functions, written only if the
    file is still the one read, the change printed in editing terms, and the layers an op made
    named in its `added`. `lungecuta op batch COMP --ops '[{{"op": "split", ...}}, ...]'` runs
    several as one edit, all or nothing. Edit the JSON for anything else, then run
@@ -89,8 +127,9 @@ when they ask how long the edit took.
    printed numbers over your reading of an image.
 4. Sound changed: `lungecuta audio-check COMP` (cut offsets to beats and to the mix's onsets,
    level per half beat).
-5. Before showing the person: `lungecuta lint COMP`, and `lungecuta diff COMP` for what changed since
-   the last commit. Fast or bright pictures can bring on a seizure, so `lungecuta flash` the draft.
+5. Before showing the person: `lungecuta review COMP`, `lungecuta lint COMP`, and `lungecuta diff
+   COMP` for what changed since the last commit. Fast or bright pictures can bring on a
+   seizure: `review` names flashing footage and sees no words, so `lungecuta flash` the draft.
 6. Delivering: `lungecuta render COMP --preset P` (`web-h264`, `web-hevc10`, `master-prores-hq`,
    `prores-4444-alpha`), then `lungecuta verify FILE --comp COMP --preset P` and `lungecuta flash FILE`.
    Both exit with status 1 when the file fails. A change to the sound alone (music, an
@@ -141,7 +180,8 @@ cuts off the rest.
 A cut is moved with `lungecuta op roll COMP LEFT RIGHT --by f:-5`, and `lungecuta op trim COMP
 LAYER --in f:-5` shows more of a shot's beginning. `lungecuta op graphic COMP
 graphics/title.html --at 0s --to b:4 --params '{{...}}'` puts a title page on top, and
-`lungecuta op params COMP LAYER --params '{{"text": "NOW"}}'` changes what it was given; to look at a page alone first, `lungecuta graphic PAGE --at 1.5 --over KEY --source 2.5s --params '{{...}}' --out t.png`
+`lungecuta op params COMP LAYER --params '{{"text": "NOW"}}'` changes what it was given, a
+technique's words too; to look at a page alone first, `lungecuta graphic PAGE --at 1.5 --over KEY --source 2.5s --params '{{...}}' --out t.png`
 draws it at that time over a clip's frame. A photo
 (a developed JPEG, PNG or TIFF, imported like a clip) is placed with `op place` too,
 `--for b:1`, and shows as it was developed; `lungecuta still --media PHOTO --at 0s --height 540`
@@ -259,7 +299,7 @@ published, say so instead of choosing one.
 
 
 def guide_text() -> str:
-    return GUIDE.format(version=version("lungecuta"))
+    return GUIDE.format(version=version("lungecuta"), techniques=len(list((BUILT_IN / "techniques").glob("*.json"))))
 
 
 def _block() -> str:

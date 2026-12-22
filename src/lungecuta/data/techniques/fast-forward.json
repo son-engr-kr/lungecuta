@@ -1,0 +1,51 @@
+{
+  "id": "fast-forward",
+  "name": "Fast forward with blur",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "Minutes pass in seconds, and the streaks between the pictures make it flow instead of flicker.",
+  "use": "To cross a distance or a stretch of time: walking a street, a sky, people setting a table; as a bridge between places.",
+  "avoid": "On a handheld clip that has not been stabilized (lungecuta stabilize), and on speech.",
+  "needs": ["a long clip: `speed` seconds of it for each second on screen"],
+  "words": ["hyperlapse", "timelapse", "time lapse", "speed up", "warp"],
+  "params": {
+    "speed": {
+      "type": "number",
+      "about": "how fast it runs, 1 as shot",
+      "default": 8.0,
+      "min": 1,
+      "max": 200,
+      "origin": "by eye"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "shutter": {
+      "type": "number",
+      "about": "how much of the time between two pictures the blur covers, in degrees",
+      "default": 270.0,
+      "min": 0,
+      "max": 720,
+      "origin": "by eye"
+    },
+    "samples": {
+      "type": "integer",
+      "about": "clip frames averaged at most for that blur",
+      "default": 16,
+      "min": 2,
+      "max": 64,
+      "origin": "by eye"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "steps": [
+    {"op": "speed", "layer": "{=layer}", "speed": "{=speed}", "from": "{=at}", "to": "{=over}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "shutter", "value": "{=shutter}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "footage_blur", "value": true},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "samples", "value": "{=samples}"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:2 --from {=at} --to {=pos(at, 'f:12')}"],
+  "fails": [
+    "It is refused for want of source: lower speed or end it sooner.",
+    "Rows of ghosts in place of streaks: too few samples for this speed; raise samples (it renders slower)."
+  ]
+}

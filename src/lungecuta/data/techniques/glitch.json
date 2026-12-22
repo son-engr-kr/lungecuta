@@ -1,0 +1,58 @@
+{
+  "id": "glitch",
+  "name": "Glitch",
+  "family": "look",
+  "on": "comp",
+  "looks": "For a few frames the picture breaks: bands of it are thrown sideways and the colours part.",
+  "use": "On one hit, a scratch, a change of world; over a cut it hides the join.",
+  "avoid": "In warm or quiet pieces, and longer than a quarter of a second.",
+  "words": ["digital distortion", "datamosh", "signal", "vhs", "error", "cyberpunk"],
+  "params": {
+    "length": {"type": "span", "about": "how long it lasts", "default": "0.14s", "origin": "past projects"},
+    "shift": {
+      "type": "number",
+      "about": "how far the colours part, a fraction of the frame's width",
+      "default": 0.012,
+      "min": 0,
+      "max": 0.2,
+      "origin": "by eye"
+    },
+    "bands": {
+      "type": "integer",
+      "about": "how many bands a frame are thrown",
+      "default": 6,
+      "min": 1,
+      "max": 60,
+      "origin": "by eye"
+    },
+    "throw": {
+      "type": "number",
+      "about": "how far they are thrown, a fraction of the frame's width",
+      "default": 0.05,
+      "min": 0.001,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "seed": {
+      "type": "integer",
+      "about": "another number is another break",
+      "default": 1,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {
+      "op": "effect",
+      "effect": {
+        "type": "rgb_split",
+        "shift": "{=shift}",
+        "seed": "{=seed}",
+        "slices": {"count": "{=bands}", "height": [0.02, 0.08], "offset": "{=throw}"},
+        "from": "{=at}",
+        "to": "{=pos(at, length)}"
+      }
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-1')} --to {=pos(at, plus('f:2', length))}"],
+  "fails": ["It looks like a broken file: it needs a sound under it, and to end cleanly on a new shot."]
+}

@@ -1,0 +1,79 @@
+{
+  "id": "accelerating-cuts",
+  "name": "Cuts that speed up into the drop",
+  "family": "cut",
+  "on": "comp",
+  "looks": "Each shot is shorter than the one before it, until the last flicker past and the drop lands on one held picture.",
+  "use": "In the bars before a drop or a chorus: the pictures wind up as the music does. Put the strongest shot of the piece on the drop and hold it.",
+  "avoid": "Where the music does not build; and with shots that need reading: under half a second only one simple thing gets through.",
+  "needs": ["one shot for each length, each with a source in point"],
+  "words": ["build up", "buildup", "tension", "acceleration", "montage", "drop"],
+  "params": {
+    "shots": {
+      "type": "list",
+      "about": "the shots in order, the last one just before the drop: [{\"media\": \"C0012\", \"source\": \"2.5s\"}, ...]; from the clip's start without source, and a photo has none"
+    },
+    "lengths": {
+      "type": "list",
+      "about": "how many beats each shot lasts, in order; with fewer shots, the last ones count",
+      "default": [4, 4, 2, 2, 1, 1, 0.5, 0.5, 0.5, 0.5],
+      "origin": "by eye"
+    },
+    "size": {
+      "type": "choice",
+      "about": "fit shows the whole clip, fill covers the frame",
+      "choices": ["fit", "fill", "own"],
+      "default": "fill"
+    },
+    "early": {
+      "type": "integer",
+      "about": "how many frames before its beat each cut comes: a cut exactly on the beat can feel late, and editors move it 1 to 4 frames ahead",
+      "default": 0,
+      "min": 0,
+      "max": 12,
+      "origin": "by eye"
+    }
+  },
+  "let": {"runs": "{=lengths[len(lengths) - min(len(shots), len(lengths)):]}"},
+  "must": [
+    {
+      "that": "{=on_grid}",
+      "says": "it counts its lengths in beats, and there are none at {=at}: give the comp music whose beats were found (lungecuta beats)"
+    },
+    {
+      "that": "{=len(shots) <= len(lengths)}",
+      "says": "{=len(shots)} shots and {=len(lengths)} lengths: give lengths a number of beats for every shot"
+    },
+    {
+      "that": "{=sum(runs) <= beats_before(at)}",
+      "says": "these shots take {=sum(runs)} beats, and {=beats_before(at)} come before {=at}: fewer shots, or shorter lengths"
+    }
+  ],
+  "steps": [
+    {
+      "op": "cut",
+      "shots": [
+        {
+          "repeat": "k",
+          "times": "{=len(runs)}",
+          "items": [
+            {
+              "media": "{=shots[k]['media']}",
+              "source": "{=shots[k]['source'] if 'source' in shots[k] else None}",
+              "size": "{=size}",
+              "at": "{=(frames(max(0, frame(pos(at, beats(-sum(runs[k:])))) - early)) if early else pos(at, beats(-sum(runs[k:]))))}",
+              "to": "{=(frames(max(0, frame(pos(at, beats(-sum(runs[k + 1:])))) - early)) if early else pos(at, beats(-sum(runs[k + 1:])))) if k + 1 < len(runs) else at}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "check": [
+    "lungecuta audio-check {=comp} --from {=pos(at, beats(-sum(runs)))} --to {=at}",
+    "lungecuta sheet {=comp} --every b:0.5 --from {=pos(at, beats(-sum(runs)))} --to {=at}"
+  ],
+  "fails": [
+    "The drop does not hit: whatever is on it must be longer and stronger than all that came before; a moment of black or silence just before it helps."
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "id": "action-on-the-beat",
+  "name": "Action on the beat",
+  "family": "cut",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The foot lands, the glass meets the table, the head turns exactly on the beat, inside the shot.",
+  "use": "Whenever something in the picture hits. It ties the picture to the music harder than a cut there does, so let it take the beat and move the cut off it.",
+  "avoid": "By stretching a shot out of its own rhythm; if the landing cannot reach the beat, choose another beat.",
+  "needs": ["the source frame where it happens: lungecuta moments KEY, then lungecuta sheet --media KEY around it"],
+  "words": ["hit", "sync", "landing", "accent", "impact", "slip"],
+  "params": {"moment": {"type": "text", "about": "the source moment: f:N at the clip's rate, or seconds"}},
+  "steps": [{"op": "hit", "layer": "{=layer}", "moment": "{=moment}", "at": "{=at}"}],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-3')} --to {=pos(at, 'f:3')}"],
+  "fails": [
+    "It is refused: the clip does not reach far enough before or after the moment for this shot; trim the shot's in or out first."
+  ]
+}

@@ -137,7 +137,7 @@ def test_validate_resolves_every_comp(cut_project):
     assert result.exit_code == 0, result.output
     assert json.loads(result.output) == {
         "valid": True, "media": 3, "undecided": ["C0002"],
-        "comps": [{"comp": "main", "frames": 188, "cuts": 2, "sounds": 1, "beats": 20}],
+        "comps": [{"comp": "main", "frames": 188, "cuts": 2, "sounds": 1, "beats": 20}], "techniques": [],
     }
     (cut_project / "footage" / "C0001.mov").write_bytes(b"changed")
     result = CliRunner().invoke(main, ["validate", "--project", str(cut_project)])

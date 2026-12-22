@@ -1,0 +1,47 @@
+{
+  "id": "slow-motion",
+  "name": "Smooth slow motion",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "Time stretches; the movement stays smooth, without the stutter of repeated frames.",
+  "use": "To let one gesture be seen: hair, water, a smile arriving. Over long notes and quiet passages.",
+  "avoid": "To make a weak shot last longer, and below a quarter speed on footage shot at the comp's own rate.",
+  "words": ["slowmo", "optical flow", "smooth", "overcranked", "twixtor"],
+  "params": {
+    "speed": {
+      "type": "number",
+      "about": "the speed, 1 as shot",
+      "default": 0.5,
+      "min": 0.05,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "retime": {
+      "type": "choice",
+      "about": "how the frames between the clip's own are made: flow follows the movement, blend mixes two, nearest repeats",
+      "choices": ["flow", "blend", "nearest"],
+      "default": "flow"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "steps": [
+    {"op": "speed", "layer": "{=layer}", "speed": "{=speed}", "from": "{=at}", "to": "{=over}"},
+    {
+      "if": "{=source_rate(layer) * speed < rate}",
+      "op": "set",
+      "layer": "{=layer}",
+      "prop": "retime",
+      "value": "{=retime}"
+    }
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:1 --from {=at} --to {=pos(at, 'f:12')}",
+    "lungecuta still {=comp} --at {=pos(at, 'f:5')}"
+  ],
+  "fails": [
+    "Limbs melt or a railing bends in the made frames: flow cannot follow them; use a speed nearer the clip's own rate, or retime blend.",
+    "The shot's own blur looks wrong slowed down: it was shot at a long shutter; nothing after the fact takes that out."
+  ]
+}

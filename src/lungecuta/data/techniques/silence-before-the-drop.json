@@ -1,0 +1,74 @@
+{
+  "id": "silence-before-the-drop",
+  "name": "Silence before the drop",
+  "family": "sound",
+  "on": "comp",
+  "looks": "Just before the drop everything stops, sound and if you like picture too, for a breath; then it hits twice as hard.",
+  "use": "Once, before the biggest moment. The ear measures loudness by what came before.",
+  "avoid": "When the song already leaves the gap itself, and on small moments.",
+  "needs": ["a beat grid or a music layer (track)"],
+  "words": ["pause", "gap", "breath", "cut to black", "dropout", "tension"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long the silence is",
+      "default": "{='b:1' if on_grid else '0.4s'}",
+      "origin": "by eye"
+    },
+    "track": {"type": "layer", "about": "the music layer", "default": "{=music}", "origin": "the comp"},
+    "down": {
+      "type": "number",
+      "about": "how far the music goes down, in dB",
+      "default": 60.0,
+      "min": 1,
+      "max": 120,
+      "origin": "by eye"
+    },
+    "ramp": {
+      "type": "span",
+      "about": "how long it takes to go down and to come back",
+      "default": "f:1",
+      "origin": "by eye"
+    },
+    "black": {"type": "flag", "about": "whether the picture goes black too", "default": false}
+  },
+  "let": {
+    "since": "{=pos(at, minus(length))}",
+    "n": "{=frame(at) - frame(since)}",
+    "run": "{=on_screen(frame(since), frame(at)) if black else []}"
+  },
+  "must": [
+    {
+      "that": "{=floor(frame(at) - late(at) - in_frames(ramp)) > frame(since)}",
+      "says": "{=length} is no longer than the music takes to come back ({=ramp}): a longer length, or a shorter ramp"
+    }
+  ],
+  "styles": [
+    {
+      "id": "black",
+      "name": "Black",
+      "anchor": "cut",
+      "tracks": {"exposure": [{"at": "f:{=-n}", "v": -24}, {"at": "f:-1", "v": -24}]}
+    }
+  ],
+  "steps": [
+    {
+      "op": "duck",
+      "layer": "{=track}",
+      "by": "{=-down}",
+      "ramp": "{=ramp}",
+      "from": "{=since}",
+      "to": "f:{=floor(frame(at) - late(at) - in_frames(ramp))}"
+    },
+    {
+      "repeat": "k",
+      "times": "{=len(run)}",
+      "items": [{"op": "style", "layer": "{=run[k]}", "style": "black", "at": "{=at}"}]
+    }
+  ],
+  "check": ["lungecuta audio-check {=comp} --from {=pos(since, '-0.5s')} --to {=pos(at, '0.5s')}"],
+  "fails": [
+    "The drop's first hit is softened: the music is still coming back on the beat; make ramp shorter.",
+    "It sounds like a fault: too short to be meant; half a beat at least."
+  ]
+}

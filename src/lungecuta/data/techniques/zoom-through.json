@@ -1,0 +1,125 @@
+{
+  "id": "zoom-through",
+  "name": "Zoom through",
+  "family": "transition",
+  "on": "cut",
+  "looks": "The shot rushes towards the viewer, faster and faster, and the next one comes out of the same rush and settles.",
+  "use": "To go deeper into something: from a wide shot to a detail of it, through a door, a screen, an eye; where the music steps up.",
+  "avoid": "Between two shots of the same size (nothing is entered), and more than once or twice in a minute.",
+  "words": ["zoom transition", "smooth zoom", "warp", "push through", "seamless zoom"],
+  "params": {
+    "direction": {
+      "type": "choice",
+      "about": "in rushes closer, out rushes away",
+      "choices": ["in", "out"],
+      "default": "in"
+    },
+    "scale": {
+      "type": "number",
+      "about": "how far each side zooms, as a ratio",
+      "default": 2.0,
+      "min": 1.05,
+      "max": 8,
+      "origin": "cineguac"
+    },
+    "length": {
+      "type": "span",
+      "about": "how long each side of the cut zooms",
+      "default": "0.2s",
+      "origin": "cineguac"
+    },
+    "snap": {
+      "type": "number",
+      "about": "how late the zoom gets going and how soon it settles: 1 is even",
+      "default": 2.5,
+      "min": 1,
+      "max": 8,
+      "origin": "by eye"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur, as a shutter in degrees; 0 for none",
+      "default": 360.0,
+      "min": 0,
+      "max": 720,
+      "origin": "adobebasics-zoom"
+    },
+    "sound": {
+      "type": "media",
+      "about": "a whoosh of the project's to play with it, its loudest point on the cut",
+      "optional": true
+    },
+    "sound_gain": {
+      "type": "number",
+      "about": "the whoosh's level in dB",
+      "default": -12.0,
+      "min": -60,
+      "max": 12,
+      "origin": "by eye"
+    }
+  },
+  "let": {"n": "{=whole(length)}", "s": "{=scale if direction == 'in' else 1 / scale}"},
+  "styles": [
+    {
+      "id": "zoom-out-of",
+      "name": "Zoom through, leaving",
+      "anchor": "cut",
+      "tracks": {
+        "scale": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [{"at": "f:{=k - n}", "v": "{=s ** ((k / n) ** snap)}"}]
+          }
+        ],
+        "shutter_deg": [{"at": "f:{=-n}", "v": "{=shutter}"}, {"at": "f:0", "v": "{=shutter}"}]
+      }
+    },
+    {
+      "id": "zoom-into",
+      "name": "Zoom through, arriving",
+      "anchor": "cut",
+      "tracks": {
+        "scale": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [{"at": "f:{=k}", "v": "{=s ** -((1 - k / n) ** snap)}"}]
+          }
+        ],
+        "shutter_deg": [{"at": "f:0", "v": "{=shutter}"}, {"at": "f:{=n}", "v": "{=shutter}"}]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "style", "layer": "{=before}", "style": "zoom-out-of", "at": "{=at}"},
+    {"op": "style", "layer": "{=after}", "style": "zoom-into", "at": "{=at}"},
+    {"op": "set", "layer": "{=before}", "prop": "edges", "value": "mirror"},
+    {"op": "set", "layer": "{=after}", "prop": "edges", "value": "mirror"},
+    {
+      "if": "{=sound != None}",
+      "op": "place",
+      "media": "{=sound}",
+      "at": "{=at}",
+      "anchor": "peak",
+      "gain": "{=sound_gain}"
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, frames(-n - 1))} --to {=pos(at, frames(n + 2))}"],
+  "fails": [
+    "Four small copies of the picture show for a moment: the arriving side starts smaller than the frame and its edges are mirrored; lower scale or raise shutter.",
+    "It looks soft: the clip is enlarged past its own pixels at the end of the zoom, which the smear should cover; shorten length."
+  ],
+  "sources": [
+    {
+      "name": "cineguac",
+      "url": "https://cineguac.com/how-to-make-zoom-transition-with-motion-blur-in-adobe-premiere-pro/",
+      "says": "a zoom transition from 100 to 200 % over 5 frames on each side of the cut, edges mirrored"
+    },
+    {
+      "name": "adobebasics-zoom",
+      "url": "https://adobebasics.com/blogs/news/zoom-transition-premiere-pro",
+      "says": "a shutter angle of 360 for the blur of a zoom transition"
+    }
+  ]
+}

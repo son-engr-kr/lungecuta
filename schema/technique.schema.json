@@ -1,0 +1,333 @@
+{
+  "$defs": {
+    "Must": {
+      "additionalProperties": false,
+      "description": "What has to hold for a card to be worked out with what it was given, and what is said\nwhen it does not.",
+      "properties": {
+        "that": {
+          "description": "an expression that is true when it holds",
+          "pattern": "^\\{=[^{}]*\\}$",
+          "title": "That",
+          "type": "string"
+        },
+        "says": {
+          "description": "what is wrong and what to give instead, with expressions",
+          "minLength": 1,
+          "title": "Says",
+          "type": "string"
+        }
+      },
+      "required": [
+        "that",
+        "says"
+      ],
+      "title": "Must",
+      "type": "object"
+    },
+    "Parameter": {
+      "additionalProperties": false,
+      "description": "What the one applying a technique may set. One without a `default` has to be given,\nunless it is `optional`: then it is None in the expressions until someone gives it.",
+      "properties": {
+        "type": {
+          "enum": [
+            "number",
+            "integer",
+            "span",
+            "position",
+            "text",
+            "choice",
+            "flag",
+            "media",
+            "layer",
+            "pair",
+            "list"
+          ],
+          "title": "Type",
+          "type": "string"
+        },
+        "about": {
+          "description": "what it changes on screen or in the sound",
+          "minLength": 1,
+          "title": "About",
+          "type": "string"
+        },
+        "default": {
+          "default": null,
+          "title": "Default"
+        },
+        "optional": {
+          "default": false,
+          "title": "Optional",
+          "type": "boolean"
+        },
+        "choices": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Choices"
+        },
+        "min": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Min"
+        },
+        "max": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Max"
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "where the default comes from: a source's name in `sources`, `past projects`, `the comp`, or `by eye`, a starting point that nobody measured",
+          "title": "Origin"
+        }
+      },
+      "required": [
+        "type",
+        "about"
+      ],
+      "title": "Parameter",
+      "type": "object"
+    },
+    "Source": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Url"
+        },
+        "says": {
+          "description": "what was read there, in one's own words",
+          "minLength": 1,
+          "title": "Says",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "says"
+      ],
+      "title": "Source",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    },
+    "family": {
+      "enum": [
+        "cut",
+        "time",
+        "camera",
+        "transition",
+        "light",
+        "layer",
+        "type",
+        "look",
+        "sound"
+      ],
+      "title": "Family",
+      "type": "string"
+    },
+    "on": {
+      "description": "what it is applied to: the cut where one shot ends and the next begins (`before`, `after`), one layer (`layer`), a position in the comp, or the whole comp (from a position, if one is given)",
+      "enum": [
+        "cut",
+        "shot",
+        "comp",
+        "whole"
+      ],
+      "title": "On",
+      "type": "string"
+    },
+    "takes": {
+      "description": "the layer types it goes on; for one on a cut, those of the shots on both sides",
+      "items": {
+        "enum": [
+          "footage",
+          "comp",
+          "graphics",
+          "audio"
+        ],
+        "type": "string"
+      },
+      "title": "Takes",
+      "type": "array"
+    },
+    "looks": {
+      "description": "what the viewer sees and hears",
+      "minLength": 1,
+      "title": "Looks",
+      "type": "string"
+    },
+    "use": {
+      "description": "when it works",
+      "minLength": 1,
+      "title": "Use",
+      "type": "string"
+    },
+    "avoid": {
+      "description": "when it does not",
+      "minLength": 1,
+      "title": "Avoid",
+      "type": "string"
+    },
+    "needs": {
+      "description": "what the footage or the project has to have",
+      "items": {
+        "type": "string"
+      },
+      "title": "Needs",
+      "type": "array"
+    },
+    "words": {
+      "description": "other names people ask for it by",
+      "items": {
+        "type": "string"
+      },
+      "title": "Words",
+      "type": "array"
+    },
+    "params": {
+      "additionalProperties": {
+        "$ref": "#/$defs/Parameter"
+      },
+      "title": "Params",
+      "type": "object"
+    },
+    "let": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "names worked out from the parameters, in order, for the expressions after them",
+      "title": "Let",
+      "type": "object"
+    },
+    "must": {
+      "description": "what has to hold for what was given, in order, after `let`: the technique is refused with `says` when one does not",
+      "items": {
+        "$ref": "#/$defs/Must"
+      },
+      "title": "Must",
+      "type": "array"
+    },
+    "styles": {
+      "description": "style files it writes, with expressions in place of values; a project owns what is written into it",
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "title": "Styles",
+      "type": "array"
+    },
+    "pages": {
+      "description": "graphics pages it puts in the project's graphics/",
+      "items": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*\\.html$",
+        "type": "string"
+      },
+      "title": "Pages",
+      "type": "array"
+    },
+    "steps": {
+      "description": "operations as lungecuta op batch takes them, with expressions in place of values",
+      "items": {
+        "additionalProperties": true,
+        "type": "object"
+      },
+      "minItems": 1,
+      "title": "Steps",
+      "type": "array"
+    },
+    "check": {
+      "description": "lungecuta commands that show whether it landed",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Check",
+      "type": "array"
+    },
+    "fails": {
+      "description": "how it goes wrong, and what to do then",
+      "items": {
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Fails",
+      "type": "array"
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/Source"
+      },
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "family",
+    "on",
+    "looks",
+    "use",
+    "avoid",
+    "steps",
+    "check",
+    "fails"
+  ],
+  "title": "Technique",
+  "type": "object"
+}

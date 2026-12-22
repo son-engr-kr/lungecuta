@@ -457,3 +457,24 @@ platform loses by it. An older macOS refuses `flow` and names `blend` instead.
 
 **Not settled by it.** RIFE stays a candidate where flow fails, and M6's exit still asks for a
 comparison with Resolve's Optical Flow on the user's own ramps, judged by the user.
+
+## D19: techniques, craft and taste are files, and an edit is measured as a reference is
+
+**Proposed**, 2026-12-22, with D18. The user's to confirm.
+
+- **A technique is data that runs operations** ([11-craft.md](11-craft.md#techniques)), not
+  code in the engine: an agent or a person can read it, change it, copy it into a project or
+  write a new one, and it can do nothing `lungecuta op` cannot. The arithmetic in it is
+  lungecuta's own small evaluator, since project files never run Python.
+- **Craft notes and taste are Markdown**, found in the project, then the person's library, then
+  lungecuta. Taste wins. What lungecuta ships is general, and none of it is any person's taste.
+- **`study` and `review` share their measures**, so that what somebody likes in a finished video
+  can be said in the terms an edit is checked in.
+- **`review` gives places to look at and not a score.** A single number for an edit would be
+  worked towards, and none of what is measured is what makes a video good.
+- **TransNet V2 finds the cuts of a finished video** (MIT, code and weights; D10's rules), run
+  by a port that gives its authors' numbers to the last bit. It misses the cut under a whip and
+  a jump inside one set-up (`bench/hidden_cuts.py`), so what may be a hidden cut is named
+  beside the counted ones. PySceneDetect's detectors (BSD) need no weights and were not compared
+  with it here. OmniShotCut's licence is MIT with a clause that forbids use with Claude, so its
+  code was not read and is not used.

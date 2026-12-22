@@ -1,0 +1,63 @@
+{
+  "id": "l-cut",
+  "name": "L cut: the sound stays",
+  "family": "cut",
+  "on": "cut",
+  "looks": "The picture has moved on and the last place is still heard for a moment.",
+  "use": "To let a line, a laugh or a room run on over what comes next; to see the one listening.",
+  "avoid": "Under loud music, where nobody hears it.",
+  "needs": ["the first shot has sound of its own, and as much footage after its out point as the tail"],
+  "words": ["split edit", "audio trail", "sound bridge", "reaction"],
+  "params": {
+    "tail": {
+      "type": "span",
+      "about": "how long after the cut it is heard",
+      "default": "0.6s",
+      "origin": "by eye"
+    },
+    "gain": {
+      "type": "number",
+      "about": "the level of the shot's sound in dB; when absent, as it is set already",
+      "optional": true,
+      "min": -60,
+      "max": 24
+    },
+    "fade": {"type": "span", "about": "how long it takes to go", "default": "0.2s", "origin": "by eye"}
+  },
+  "let": {"lf": "{=frame(pos(at, tail)) - frame(at)}"},
+  "must": [
+    {
+      "that": "{=kind(before) == 'footage'}",
+      "says": "what is heard longer is the own sound of {=before}, a {=kind(before)} layer: only footage has one"
+    },
+    {
+      "that": "{=frame(at) - first(before) >= lf}",
+      "says": "{=before} is on screen for f:{=frame(at) - first(before)}, less than the {=tail} it is to be heard longer: a shorter tail"
+    },
+    {
+      "that": "{=lf >= in_frames(fade)}",
+      "says": "{=tail} is shorter than the sound takes to go ({=fade}): a longer tail, or a shorter fade"
+    }
+  ],
+  "steps": [
+    {"op": "duplicate", "layer": "{=before}", "sound": true, "as": "late"},
+    {"op": "move", "layer": "$late", "by": "f:{=lf}"},
+    {"op": "slip", "layer": "$late", "by": "f:{=round(lf * source_rate(before) / rate)}"},
+    {
+      "op": "isolate",
+      "layer": "$late",
+      "from": "{=at}",
+      "to": "f:{=frame(at) + lf}",
+      "alone": true,
+      "as": "heard"
+    },
+    {"op": "set", "layer": "$heard", "prop": "opacity", "value": 0},
+    {"op": "sound", "layer": "$heard", "gain": "{=gain}", "fade_out": "{=fade}"},
+    {"op": "sound", "layer": "{=before}", "gain": "{=gain}", "fade_out": "none"}
+  ],
+  "check": ["lungecuta audio-check {=comp} --from {=pos(at, 'f:-12')} --to {=pos(at, tail)}"],
+  "fails": [
+    "It is refused for want of source: the first clip ends too soon after the cut; slip it earlier.",
+    "A step in the sound at the cut: one of its two parts was changed since; give both the same gain (lungecuta op sound)."
+  ]
+}

@@ -38,12 +38,13 @@ def test_the_guide_names_only_commands_that_exist():
     text = guide_text()
     commands = set(re.findall(r"`lungecuta ([a-z-]+)", text))
     assert {"changes", "op", "sheet", "still", "scope", "render", "verify", "flash"} <= commands
+    assert {"taste", "craft", "study", "moments", "subject", "techniques", "technique", "review"} <= commands
     assert commands <= set(main.commands), commands - set(main.commands)
     listed = re.search(r"\(move, (.*?)\): the editor's", text, re.S).group(1)
     ops = {"move", *(name.strip() for name in listed.replace("\n", " ").split(","))}
     assert ops == set(main.commands["op"].commands), ops ^ set(main.commands["op"].commands)
-    # the editor's table and lungecuta op's are one, but for the one that runs others
-    assert ops == set(OPERATIONS) | {"batch"}, ops ^ set(OPERATIONS)
+    # the editor's table and lungecuta op's are one, but for the two that run others
+    assert ops == set(OPERATIONS) | {"technique", "batch"}, ops ^ set(OPERATIONS)
     for flag in ("--every", "--from", "--to"):
         assert flag in {param.opts[0] for param in main.commands["sheet"].params if param.opts}
 
@@ -80,7 +81,7 @@ def test_commands_describes_every_command_and_operation():
     described = {c["command"]: c for c in run("commands")["commands"]}
     assert set(described) == {f"lungecuta {name}" for name in main.commands}
     op = described["lungecuta op"]
-    assert {c["command"].removeprefix("lungecuta op ") for c in op["commands"]} == set(OPERATIONS) | {"batch"}
+    assert {c["command"].removeprefix("lungecuta op ") for c in op["commands"]} == set(OPERATIONS) | {"technique", "batch"}
     sheet = described["lungecuta sheet"]
     every = next(o for o in sheet["options"] if o["flags"] == ["--every"])
     assert every["required"] and "b:1" in every["help"] and sheet["arguments"][0]["name"] == "comp"

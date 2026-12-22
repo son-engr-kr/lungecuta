@@ -1,0 +1,74 @@
+<!doctype html>
+<!-- Written by a lungecuta technique (kinetic-title, text-behind-person, freeze-cutout); this
+     copy is the project's to change. It shows params.text (lines parted by \n) in the middle of the
+     frame, its pieces (params.by: word, letter or line) coming in one after another at
+     params.times, in seconds of layer time, each taking params.enter seconds, by one of the
+     motions below (params.motion), and all leaving over the last params.leave seconds of
+     params.length. The type is sized so that the words just fit in params.fit, [width,
+     height] as fractions of the frame (null leaves the size to the stylesheet). How it looks
+     is params.css, over the plain look here: #words is the block, .line a line, .piece a
+     piece. Everything is computed from t. -->
+<html><head><meta charset="utf-8"><style>
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+#words { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: center; align-items: center;
+  font: 800 12vh/1.02 "Helvetica Neue", "Apple SD Gothic Neo", sans-serif; letter-spacing: -0.02em; color: #fff; text-align: center; }
+.line { white-space: pre; }
+.clip { display: inline-block; overflow: hidden; vertical-align: top; padding: 0.06em 0.04em; margin: -0.06em -0.04em; }
+.piece { display: inline-block; white-space: pre; }
+</style><style id="look"></style></head><body><div id="words"></div>
+<script>
+const params = JSON.parse(new URLSearchParams(location.search).get("params") || "{}");
+document.getElementById("look").textContent = params.css || "";
+const { text = "", by = "word", motion = "rise", times = [0], enter = 0.3, leave = 0, length = 1e9, fit = null } = params;
+const box = document.getElementById("words");
+const pieces = [];
+for (const written of String(text).split("\n")) {
+  const line = document.createElement("div");
+  line.className = "line";
+  const parts = by === "line" ? [written] : by === "letter" ? [...written] : written.split(/(\s+)/);
+  for (const part of parts) {
+    if (/^\s+$/.test(part) || part === "") { line.append(part); continue; }
+    const clip = document.createElement("span"), piece = document.createElement("span");
+    clip.className = motion === "rise" ? "clip" : "";
+    piece.className = "piece";
+    piece.textContent = part;
+    clip.append(piece);
+    line.append(clip);
+    pieces.push(piece);
+  }
+  box.append(line);
+}
+// Each motion from 0 (not there yet) to 1 (in place); a fast start that settles, as a thing thrown and caught.
+const settle = (p) => 1 - (1 - p) ** 4;
+const MOTIONS = {
+  rise: (p) => ({ transform: `translateY(${(1 - settle(p)) * 112}%)`, opacity: 1 }),
+  slam: (p) => ({ transform: `scale(${1 + 1.4 * (1 - settle(p))})`, opacity: Math.min(1, p * 4) }),
+  drop: (p) => ({ transform: `translateY(${-(1 - settle(p)) * 0.6}em)`, opacity: Math.min(1, p * 2) }),
+  blur: (p) => ({ filter: p < 1 ? `blur(${(1 - settle(p)) * 0.25}em)` : "none", opacity: settle(p) }),
+  fade: (p) => ({ opacity: p }),
+  type: () => ({ opacity: 1 }),
+};
+const move = MOTIONS[motion];
+if (!move) throw new Error(`no motion ${motion}: ${Object.keys(MOTIONS).join(", ")}`);
+const last = times.length > 1 ? times[times.length - 1] - times[times.length - 2] : 0;
+const when = (k) => k < times.length ? times[k] : times[times.length - 1] + last * (k - times.length + 1);
+window.renderAt = (t) => {
+  pieces.forEach((piece, k) => {
+    const p = Math.max(0, Math.min(1, enter > 0 ? (t - when(k)) / enter : 1));
+    const here = t >= when(k);
+    piece.style.visibility = here ? "visible" : "hidden";
+    Object.assign(piece.style, here ? move(p) : {});
+  });
+  const out = leave > 0 ? Math.max(0, Math.min(1, (t - (length - leave)) / leave)) : 0;
+  box.style.opacity = 1 - out;
+};
+document.fonts.ready.then(() => {
+  if (fit) {
+    const lines = [...box.children].map((line) => line.getBoundingClientRect());
+    const wide = Math.max(...lines.map((line) => line.width)), high = lines.reduce((sum, line) => sum + line.height, 0);
+    const size = parseFloat(getComputedStyle(box).fontSize);
+    box.style.fontSize = `${size * Math.min(fit[0] * innerWidth / wide, fit[1] * innerHeight / high)}px`;
+  }
+  window.ready = true;
+});
+</script></body></html>

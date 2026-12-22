@@ -1,0 +1,58 @@
+{
+  "id": "datamosh",
+  "name": "Datamosh",
+  "family": "look",
+  "on": "cut",
+  "looks": "The new shot does not come: the old picture melts and is dragged along by the new one's movement until it gives way.",
+  "use": "Between two bodies in movement, in experimental and electronic pieces; the incoming shot must move a lot.",
+  "avoid": "Anywhere else: it says that the medium itself is falling apart.",
+  "words": ["pixel melt", "compression", "p-frame", "melt", "glitch transition"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long it takes to give way",
+      "default": "0.6s",
+      "origin": "by eye"
+    },
+    "motion": {
+      "type": "number",
+      "about": "how far the movement drags, 1 as found",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 10,
+      "origin": "by eye"
+    },
+    "block": {
+      "type": "number",
+      "about": "the size of the blocks, a fraction of the frame's height",
+      "default": 0.03,
+      "min": 0.002,
+      "max": 0.5,
+      "origin": "by eye"
+    },
+    "ease": {
+      "type": "number",
+      "about": "how late the new picture comes through: 1 is evenly",
+      "default": 3.0,
+      "min": 0.1,
+      "max": 20,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {
+      "op": "effect",
+      "effect": {
+        "type": "datamosh",
+        "at": ["{=at}"],
+        "length": "{=length}",
+        "motion": "{=motion}",
+        "block": "{=block}",
+        "search": 0.08,
+        "ease": "{=ease}"
+      }
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:2 --from {=pos(at, 'f:-1')} --to {=pos(at, plus('f:2', length))}"],
+  "fails": ["It is only a dissolve: the incoming shot does not move enough; choose one that does, or raise motion."]
+}

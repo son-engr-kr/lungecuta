@@ -46,7 +46,7 @@ def shown(project):
 
 @pytest.mark.parametrize("by", ["f:-5", "b:-0.5", "-0.2s"])
 @pytest.mark.parametrize("start", ["b:4", "f:60", "bar:1"])
-@pytest.mark.parametrize("how", ["plain", "slow", "keys"])
+@pytest.mark.parametrize("how", ["plain", "slow", "keys", "techniques"])
 def test_an_in_point_goes_before_the_start_and_nothing_else_moves(cut_project, by, start, how):
     """More of a shot's beginning is seen: what it showed stays on the frames it was on, with its
     keys, styles and speed where they were, and the frames before those come before them."""
@@ -60,6 +60,10 @@ def test_an_in_point_goes_before_the_start_and_nothing_else_moves(cut_project, b
                  "motion_blur": {"shutter_deg": {"keys": [{"t": "0.25s", "v": 90}, {"t": "b:1", "v": 180}]}}}
     comp["layers"][2] = shot
     put_comp(cut_project, comp)
+    if how == "techniques":
+        for name, at in (("speed-ramp", "b:5"), ("zoom-punch", "b:6")):
+            put = CliRunner().invoke(main, ["op", "technique", "main", name, "--at", at, "--layer", "shot2", "--project", str(cut_project)])
+            assert put.exit_code == 0, put.output
     before = shown(cut_project)
     ops.trim(Project.load(cut_project), "main", "shot2", "in", by)
     after, was = shown(cut_project)["shot2"], before["shot2"]

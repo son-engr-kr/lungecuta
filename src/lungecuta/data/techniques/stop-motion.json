@@ -1,0 +1,32 @@
+{
+  "id": "stop-motion",
+  "name": "Stop motion",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The movement ticks along in small steps, each picture sharp, like something made by hand.",
+  "use": "For crafts, food, products, play; under plucked or toy-like music.",
+  "avoid": "On shots with camera movement, which it turns into judder.",
+  "words": ["low frame rate", "choppy", "claymation", "8 fps", "12 fps", "on twos"],
+  "params": {
+    "pictures": {
+      "type": "number",
+      "about": "how many different pictures a second",
+      "default": 12.0,
+      "min": 1,
+      "max": 30,
+      "origin": "pond5"
+    }
+  },
+  "let": {"held": "{=max(2, round(rate / pictures))}"},
+  "steps": [{"op": "set", "layer": "{=layer}", "prop": "step", "value": "{=held}"}],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=at} --to {=pos(at, frames(held * 3))}"],
+  "fails": ["It looks like a playback fault: too close to the full rate; go down to 8."],
+  "sources": [
+    {
+      "name": "pond5",
+      "url": "https://blog.pond5.com/73152-stop-motion-video-effect/",
+      "says": "a stop-motion look at 8 to 12 pictures a second"
+    }
+  ]
+}

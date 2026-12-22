@@ -1,0 +1,60 @@
+{
+  "id": "punch-in-cut",
+  "name": "Punch-in cut",
+  "family": "cut",
+  "on": "shot",
+  "looks": "The same shot, suddenly closer, as if a second camera had been there.",
+  "use": "On the word or the beat that matters in a long take; to give one locked-off camera two sizes. Alternate wide and tight with the lines.",
+  "avoid": "Far past the clip's own pixels (it goes soft), and by a little: under about a tenth it looks like a slip.",
+  "words": ["zoom cut", "crop in", "talking head", "fake multicam", "emphasis", "scale cut"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "how much closer, as a ratio",
+      "default": 1.25,
+      "min": 0.5,
+      "max": 4,
+      "origin": "captionrich"
+    },
+    "focus": {
+      "type": "pair",
+      "about": "the point of the frame that stays where it is, as fractions across and down (lungecuta subject finds a face)",
+      "default": [0.5, 0.5],
+      "origin": "by eye"
+    },
+    "to": {
+      "type": "position",
+      "about": "where it goes back to the wide framing; the end of the shot when absent",
+      "optional": true
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "tight"},
+    {"op": "set", "layer": "$tight", "prop": "scale", "value": "{=scaled(layer, amount)}"},
+    {
+      "op": "set",
+      "layer": "$tight",
+      "prop": "position",
+      "value": [
+        "{=placed(layer)[0] + (focus[0] - placed(layer)[0]) * (1 - amount)}",
+        "{=placed(layer)[1] + (focus[1] - placed(layer)[1]) * (1 - amount)}"
+      ]
+    }
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-1')} --to {=pos(at, 'f:2')}",
+    "lungecuta still {=comp} --at {=at}"
+  ],
+  "fails": [
+    "The face leaves the frame: give its place as focus.",
+    "The edge of the clip shows: focus with an amount under 1, or a shot already moved off centre; lungecuta framing says where."
+  ],
+  "sources": [
+    {
+      "name": "captionrich",
+      "url": "https://captionrich.com/blog/how-to-add-zoom-effects-to-a-talking-head-video",
+      "says": "punch-ins of a talking head at 110 to 130 %"
+    }
+  ]
+}

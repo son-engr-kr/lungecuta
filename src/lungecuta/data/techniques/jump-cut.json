@@ -1,0 +1,44 @@
+{
+  "id": "jump-cut",
+  "name": "Jump cut",
+  "family": "cut",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The same framing skips ahead in time: the person is suddenly somewhere else in the same shot.",
+  "use": "To take the dead air out of someone talking, to show time running, or to give a repeated action a nervous beat.",
+  "avoid": "By accident: under a small change of angle or size it reads as a mistake (the 30-degree rule); then change the size too (`punch`).",
+  "needs": ["footage after the skip as long as the rest of the shot"],
+  "words": ["time skip", "talking head", "vlog", "skip"],
+  "params": {
+    "skip": {
+      "type": "span",
+      "about": "how much of the clip is jumped over (source time: seconds, or f: at the clip's rate)",
+      "default": "0.5s",
+      "origin": "by eye"
+    },
+    "punch": {
+      "type": "number",
+      "about": "how much closer the part after the jump is; 1 leaves the framing",
+      "default": 1.0,
+      "min": 0.5,
+      "max": 3,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {"op": "split", "layer": "{=layer}", "at": "{=at}", "as": "later"},
+    {"op": "slip", "layer": "$later", "by": "{=in_clip(layer, skip)}"},
+    {
+      "if": "{=punch != 1}",
+      "op": "set",
+      "layer": "$later",
+      "prop": "scale",
+      "value": "{=scaled(layer, punch)}"
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-2')} --to {=pos(at, 'f:3')}"],
+  "fails": [
+    "It is refused for want of source: the clip ends before the shot does; trim the shot's end first.",
+    "It looks like a dropped frame: the skip is too short to see; jump further, or change the size with punch."
+  ]
+}

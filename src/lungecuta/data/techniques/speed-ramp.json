@@ -1,0 +1,130 @@
+{
+  "id": "speed-ramp",
+  "name": "Speed ramp into the hit",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The shot rushes, then time opens up on the hit and the moment hangs in slow motion before it runs on.",
+  "use": "On one real peak: the top of a jump, a turn, a splash, a look back. The rush before it is what makes the slowness felt; put the peak on the drop (moment).",
+  "avoid": "As decoration on a shot in which nothing happens, and several times over: it is the move most often called tired when nothing earns it.",
+  "needs": [
+    "a clip shot at 50 frames a second or more for a slow part under half speed that has to look real (flow makes the frames otherwise)",
+    "footage on both sides of the peak; the shot plays from its source start, not remapped"
+  ],
+  "words": ["slow motion", "time remap", "ramping", "velocity", "slowmo", "300"],
+  "params": {
+    "moment": {
+      "type": "text",
+      "about": "the source moment that lands on the hit (f:N or seconds); as it falls when absent",
+      "optional": true
+    },
+    "fast": {
+      "type": "number",
+      "about": "the speed of the rush before the hit, 1 as shot",
+      "default": 2.5,
+      "min": 0,
+      "max": 40,
+      "origin": "by eye"
+    },
+    "slow": {
+      "type": "number",
+      "about": "the speed at the hit",
+      "default": 0.4,
+      "min": 0,
+      "max": 4,
+      "origin": "by eye"
+    },
+    "run": {
+      "type": "span",
+      "about": "how long the rush takes, from normal speed to the hit",
+      "default": "{='b:1' if on_grid else '0.5s'}",
+      "origin": "by eye"
+    },
+    "hold": {
+      "type": "span",
+      "about": "how long the slow part lasts",
+      "default": "{='b:1' if on_grid else '0.5s'}",
+      "origin": "by eye"
+    },
+    "back": {
+      "type": "span",
+      "about": "how long it takes to come back to normal speed",
+      "default": "{='b:0.5' if on_grid else '0.25s'}",
+      "origin": "by eye"
+    },
+    "retime": {
+      "type": "choice",
+      "about": "how the frames between the clip's own are made: flow follows the movement, blend mixes two, nearest repeats",
+      "choices": ["flow", "blend", "nearest"],
+      "default": "flow"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur of the clip's own movement, as a shutter in degrees; 0 leaves the clip as shot",
+      "default": 180.0,
+      "min": 0,
+      "max": 720,
+      "origin": "red"
+    },
+    "samples": {
+      "type": "integer",
+      "about": "moments averaged for that blur",
+      "default": 8,
+      "min": 2,
+      "max": 64,
+      "origin": "by eye"
+    }
+  },
+  "styles": [
+    {
+      "id": "ramp",
+      "name": "Ramp {=fast} to {=slow}",
+      "anchor": "cut",
+      "tracks": {
+        "speed": [
+          {"at": "{=minus(run)}", "v": 1.0},
+          {"at": "{=part(run, -0.5)}", "v": "{=fast}", "ease": "in_out"},
+          {"at": "f:0", "v": "{=slow}", "ease": "in_out"},
+          {"at": "{=hold}", "v": "{=slow}"},
+          {"at": "{=plus(hold, back)}", "v": 1.0, "ease": "in_out"}
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "style", "layer": "{=layer}", "style": "ramp", "at": "{=at}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "shutter", "value": "{=shutter}"},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "footage_blur", "value": true},
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "samples", "value": "{=samples}"},
+    {"op": "set", "layer": "{=layer}", "prop": "retime", "value": "{=retime}"},
+    {"if": "{=moment != None}", "op": "hit", "layer": "{=layer}", "moment": "{=moment}", "at": "{=at}"}
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:3 --from {=pos(at, minus(run))} --to {=pos(at, plus(hold, back))}",
+    "lungecuta still {=comp} --at {=pos(at, part(hold, 0.5))}"
+  ],
+  "fails": [
+    "The made frames tear or smear around fast hands and crossing edges: that is flow failing; try retime blend, a slower rush, or a slow part nearer the clip's own rate.",
+    "It is refused for want of source: the rush eats footage (run at fast speed); start the shot earlier in the clip.",
+    "It feels mechanical: the ramp is too even; make run shorter and hold longer.",
+    "The first of two ramps is gone: a shot has one speed track, and the last put on takes its place; split the shot between the two hits and put one on each part.",
+    "Fire, sparks or glitter in it fail lungecuta flash: they flicker by themselves, whatever makes the frames between; retime blend softens them."
+  ],
+  "sources": [
+    {
+      "name": "creativevideotips",
+      "url": "https://creativevideotips.com/tutorials/speed-ramp-with-motion-blur-in-davinci-resolve",
+      "says": "a ramp from very fast (1000 % and more) to about 80 %, with motion blur on the fast part"
+    },
+    {
+      "name": "cined-ramp",
+      "url": "https://www.cined.com/bending-time-mid-shot-zack-snyders-speed-ramp/",
+      "says": "a film's ramps measured at 100, 136 and 115 %: small changes of speed inside one shot"
+    },
+    {
+      "name": "red",
+      "url": "https://www.red.com/red-101/shutter-angle-tutorial",
+      "says": "near 180 degrees is the usual film look; a wider shutter smears more"
+    }
+  ]
+}

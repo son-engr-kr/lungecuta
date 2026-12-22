@@ -1,0 +1,54 @@
+{
+  "id": "rgb-pulse",
+  "name": "Colour split on the beat",
+  "family": "look",
+  "on": "comp",
+  "looks": "On each beat red and blue fly apart at the edges and snap together again.",
+  "use": "In hard electronic music, for a few bars; around a drop.",
+  "avoid": "On faces held long, on small text, and as a constant state.",
+  "words": ["chromatic aberration", "rgb split", "prism", "3d glasses", "beat"],
+  "params": {
+    "to": {"type": "position", "about": "where it ends"},
+    "shift": {
+      "type": "number",
+      "about": "how far the colours part, a fraction of the frame's width",
+      "default": 0.008,
+      "min": 0,
+      "max": 0.2,
+      "origin": "by eye"
+    },
+    "decay": {
+      "type": "span",
+      "about": "the time constant it falls back with",
+      "default": "0.0625s",
+      "origin": "past projects"
+    },
+    "on_each": {
+      "type": "choice",
+      "about": "which beats",
+      "choices": ["beats", "downbeats"],
+      "default": "beats"
+    }
+  },
+  "must": [
+    {
+      "that": "{=on_grid}",
+      "says": "it runs on the beats, and there are none at {=at}: give the comp music whose beats were found (lungecuta beats), or use glitch"
+    }
+  ],
+  "steps": [
+    {
+      "op": "effect",
+      "effect": {
+        "type": "rgb_split",
+        "shift": "{=shift}",
+        "seed": 1,
+        "from": "{=at}",
+        "to": "{=to}",
+        "beats": {"on": "{=on_each}", "floor": 0, "decay": "{=decay}"}
+      }
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-1')} --to {=pos(at, 'f:8')}"],
+  "fails": ["It is not seen: only edges show it; a flat or soft picture has none; raise shift."]
+}

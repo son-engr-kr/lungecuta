@@ -1,0 +1,94 @@
+{
+  "id": "handheld",
+  "name": "Handheld life",
+  "family": "camera",
+  "on": "shot",
+  "takes": ["footage", "comp", "graphics"],
+  "looks": "The frame floats a little, as if somebody were holding the camera and breathing.",
+  "use": "To wake up what is dead still: a locked tripod, a photograph, a screen recording, a rendered title beside handheld footage.",
+  "avoid": "On footage that was held by hand already.",
+  "words": ["float", "drift", "wiggle", "organic", "breathing", "sway"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "how far it wanders, as a fraction of the frame's height",
+      "default": 0.006,
+      "min": 0,
+      "max": 0.2,
+      "origin": "by eye"
+    },
+    "turn": {
+      "type": "number",
+      "about": "how far it tips, in degrees",
+      "default": 0.25,
+      "min": 0,
+      "max": 10,
+      "origin": "by eye"
+    },
+    "pace": {
+      "type": "span",
+      "about": "the time from one turn of the sway to the next",
+      "default": "0.9s",
+      "origin": "by eye"
+    },
+    "zoom": {
+      "type": "number",
+      "about": "how much closer the frame is, which hides the edges",
+      "default": 1.03,
+      "min": 1,
+      "max": 2,
+      "origin": "by eye"
+    },
+    "seed": {"type": "integer", "about": "another number is another hand", "default": 1, "origin": "by eye"}
+  },
+  "let": {
+    "n": "{=ceil((end(layer) - begins(layer)) / whole(pace)) + 1}",
+    "gap": "{=whole(pace)}",
+    "from_here": "{=opens(layer)}"
+  },
+  "styles": [
+    {
+      "id": "handheld",
+      "name": "Handheld {=amount}",
+      "anchor": "cut",
+      "tracks": {
+        "position": [
+          {
+            "repeat": "k",
+            "times": "{=n}",
+            "items": [
+              {
+                "at": "f:{=k * gap}",
+                "v": [
+                  "{=noise(seed, 3 * k) * amount / aspect}",
+                  "{=noise(seed, 3 * k + 1) * amount}"
+                ],
+                "ease": "in_out"
+              }
+            ]
+          }
+        ],
+        "rotation": [
+          {
+            "repeat": "k",
+            "times": "{=n}",
+            "items": [
+              {
+                "at": "f:{=k * gap}",
+                "v": "{=noise(seed, 3 * k + 2) * turn}",
+                "ease": "in_out"
+              }
+            ]
+          }
+        ],
+        "scale": [{"at": "f:0", "v": "{=zoom}"}, {"at": "f:{=n * gap}", "v": "{=zoom}"}]
+      }
+    }
+  ],
+  "steps": [{"op": "style", "layer": "{=layer}", "style": "handheld", "at": "{=from_here}"}],
+  "check": [
+    "{='lungecuta framing ' + comp + ' ' + layer if kind(layer) == 'footage' else None}",
+    "lungecuta sheet {=comp} --every f:12 --from {=from_here} --to {=until(layer)}"
+  ],
+  "fails": ["It looks like a boat: lower amount or make pace longer.", "The clip's edge shows: raise zoom."]
+}

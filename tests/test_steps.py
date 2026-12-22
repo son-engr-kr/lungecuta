@@ -80,6 +80,17 @@ def test_a_style_in_a_layers_time_that_changes_no_speed_is_replaced_there(styled
     assert layer(styled, "shot1")["styles"] == [{"style": "push", "at": "b:2"}]
 
 
+def test_a_techniques_style_with_other_values_takes_the_place_of_the_first(styled):
+    run(styled, "op", "technique", "main", "flash", "--at", "b:2", "--layer", "shot1", "--params", '{"stops": 2}')
+    first = layer(styled, "shot1")["styles"]
+    done = run(styled, "op", "technique", "main", "flash", "--at", "b:2", "--layer", "shot1", "--params", '{"stops": 1}')
+    (second,) = layer(styled, "shot1")["styles"]
+    assert second["at"] == first[0]["at"] and second["style"] != first[0]["style"]
+    assert f"style {second['style']} put in place of {first[0]['style']} at" in " ".join(done["changes"])
+    run(styled, "op", "technique", "main", "flash", "--at", "b:3", "--layer", "shot1", "--params", '{"stops": 2}')
+    assert len(layer(styled, "shot1")["styles"]) == 2  # another place is another flash
+
+
 def test_a_style_for_a_cut_lands_on_the_cuts_own_frame(styled):
     """The layer starts at b:0, between frames 7 and 8: its first frame is 8, and so is the
     style's first key, however the position was given."""
@@ -234,18 +245,20 @@ CAPTIONS = {"op": "captions", "lines": [{"at": "b:1", "to": "b:2", "text": "$5 a
 
 
 @pytest.mark.parametrize("last, said", [
-    ({"op": "trim", "layer": "nope", "out": "f:-1"}, "step 2 of 2, trim"),
+    ({"op": "trim", "layer": "nope", "out": "f:-1"}, "step 3 of 3, trim"),
     ({"op": "trim", "layer": "shot1", "out": "b:4"}, "what the steps leave cannot be shown: layer shot1 needs source frame"),
 ])
 def test_a_batch_that_fails_leaves_no_file_behind(styled, last, said):
-    """A step may write a page; it goes with the edit it was for."""
+    """A step may write a page or a style; it goes with the edit it was for."""
     kept = lambda: {path: path.read_bytes() for path in styled.rglob("*") if path.is_file() and "cache" not in path.parts}
     before = kept()
-    message = run(styled, "op", "batch", "main", "--ops", json.dumps([CAPTIONS, last]), fails=True)
+    punch = {"op": "technique", "name": "zoom-punch", "layer": "shot1", "at": "b:2"}
+    message = run(styled, "op", "batch", "main", "--ops", json.dumps([punch, CAPTIONS, last]), fails=True)
     assert said in message and message.endswith("comp main is as it was")
     assert kept() == before
-    run(styled, "op", "batch", "main", "--ops", json.dumps([CAPTIONS]))
-    assert {path.relative_to(styled).as_posix() for path in kept().keys() - before.keys()} == {"graphics/captions.html"}
+    run(styled, "op", "batch", "main", "--ops", json.dumps([punch, CAPTIONS]))
+    assert {path.relative_to(styled).as_posix() for path in kept().keys() - before.keys()} == {
+        "graphics/captions.html", "styles/punch.json"}
 
 
 def test_a_dollar_in_a_text_is_a_dollar(styled):

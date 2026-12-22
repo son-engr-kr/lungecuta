@@ -1,0 +1,54 @@
+{
+  "id": "double-exposure",
+  "name": "Double exposure",
+  "family": "light",
+  "on": "shot",
+  "looks": "A second picture lies in the first as light, as when film was exposed twice.",
+  "use": "For memory, a mood, two places at once: a face with a city or a sky in it. Best with a dark first picture for the second to live in.",
+  "avoid": "With two busy or two bright pictures: they cancel out.",
+  "words": ["overlay", "superimpose", "blend", "ghost image", "layered"],
+  "params": {
+    "media": {"type": "media", "about": "the second clip"},
+    "source": {
+      "type": "text",
+      "about": "where in it to begin (source time: seconds, or f:N)",
+      "default": "0s",
+      "origin": "by eye"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "amount": {
+      "type": "number",
+      "about": "how strong the second picture is, 0 to 1",
+      "default": 0.6,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "how": {
+      "type": "choice",
+      "about": "add puts its light on the first; mix lays it over, half through",
+      "choices": ["add", "mix"],
+      "default": "add"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "steps": [
+    {
+      "op": "place",
+      "media": "{=media}",
+      "at": "{=at}",
+      "to": "{=over}",
+      "source": "{=source}",
+      "size": "fill",
+      "as": "second"
+    },
+    {"op": "stack", "layer": "$second", "above": "{=layer}"},
+    {"op": "set", "layer": "$second", "prop": "opacity", "value": "{=amount}"},
+    {"if": "{=how == 'add'}", "op": "set", "layer": "$second", "prop": "blend", "value": "add"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:12 --from {=at} --to {=over}"],
+  "fails": [
+    "It is all white: lower amount, or grade both darker.",
+    "Neither picture can be made out: one of them has to be simple."
+  ]
+}

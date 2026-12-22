@@ -1,0 +1,75 @@
+{
+  "id": "subject-in-colour",
+  "name": "Only the subject in colour",
+  "family": "layer",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The person keeps their colours and the world around them turns grey and a little darker.",
+  "use": "To single one person out of a crowd or a street; for loneliness, for love at first sight; on the beat where they are noticed.",
+  "avoid": "For long, or as the look of a whole piece: it is a strong, dated spice.",
+  "needs": ["macOS 12 or later, for finding the person"],
+  "words": ["selective colour", "sin city", "color pop", "isolate", "background black and white"],
+  "params": {
+    "who": {
+      "type": "choice",
+      "about": "who is found on each frame: the people, or whatever stands out from its background",
+      "choices": ["person", "subject"],
+      "default": "person"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "colour": {
+      "type": "number",
+      "about": "how much colour the rest keeps, 0 to 1",
+      "default": 0.0,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "dark": {
+      "type": "number",
+      "about": "how much darker the rest gets, in stops",
+      "default": 0.7,
+      "min": 0,
+      "max": 5,
+      "origin": "by eye"
+    },
+    "feather": {
+      "type": "number",
+      "about": "how soft the edge is, a fraction of the frame's height",
+      "default": 0.004,
+      "min": 0,
+      "max": 0.1,
+      "origin": "by eye"
+    }
+  },
+  "let": {"over": "{=to if to != None else until(layer)}"},
+  "styles": [
+    {
+      "id": "world-in-grey",
+      "name": "The world in grey",
+      "grade": {
+        "nodes": [
+          {
+            "ops": [
+              {
+                "op": "primary",
+                "saturation": "{=colour}",
+                "offset": "{=in_stops(-dark)}"
+              }
+            ],
+            "window": [{"shape": "{=who}", "feather": "{=feather}", "invert": true}]
+          }
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "part"},
+    {"op": "look", "layer": "$part", "look": "world-in-grey"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:6 --from {=at} --to {=over}"],
+  "fails": [
+    "Colour flickers at the edges: the person is found a little differently on each frame; raise feather, or choose a calmer shot. In a dark or crowded picture whole parts come and go: lay out every frame.",
+    "The whole frame loses its colour: nobody was found on it; try who subject, or another shot."
+  ]
+}

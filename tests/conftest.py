@@ -59,5 +59,5 @@ def stage_built(tmp_path_factory):
 
 @pytest.fixture
 def stage(stage_built, tmp_path):
-    """The project of tests/stage.py, one of the test's own."""
+    """The technique tests' project (tests/stage.py), one of the test's own."""
     return shutil.copytree(stage_built, tmp_path / "edit.lungecuta")

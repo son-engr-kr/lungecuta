@@ -1,0 +1,137 @@
+{
+  "id": "whip",
+  "name": "Whip pan",
+  "family": "transition",
+  "on": "cut",
+  "looks": "The picture is thrown to one side in a smear and the next shot lands out of the same movement, as if one camera had swung from the first place to the second.",
+  "use": "Between two places or two moments of one energy, when the music moves there: into a drop, a run of quick shots. Two shots that both move the way it is thrown hide it best.",
+  "avoid": "On every cut (a run of them is noise, and the plain cut stops meaning anything), after a quiet look at someone, and between shots that have nothing to do with each other.",
+  "words": ["whip pan", "swish", "swipe", "smooth slide", "transition", "blur"],
+  "params": {
+    "direction": {
+      "type": "choice",
+      "about": "which way the picture is thrown",
+      "choices": ["left", "right", "up", "down"],
+      "default": "left"
+    },
+    "length": {
+      "type": "span",
+      "about": "how long each side of the cut moves",
+      "default": "0.2s",
+      "origin": "premiumbeat"
+    },
+    "travel": {
+      "type": "number",
+      "about": "how far it goes, in widths of the frame (heights, up or down)",
+      "default": 1.0,
+      "min": 0.1,
+      "max": 4,
+      "origin": "by eye"
+    },
+    "snap": {
+      "type": "number",
+      "about": "how late the move gets going and how soon it settles: 1 is even, 3 is a flick",
+      "default": 3.0,
+      "min": 1,
+      "max": 8,
+      "origin": "by eye"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the smear, as a shutter in degrees; 0 for none",
+      "default": 360.0,
+      "min": 0,
+      "max": 720,
+      "origin": "by eye"
+    },
+    "sound": {
+      "type": "media",
+      "about": "a whoosh of the project's to play with it, its loudest point on the cut",
+      "optional": true
+    },
+    "sound_gain": {
+      "type": "number",
+      "about": "the whoosh's level in dB",
+      "default": -12.0,
+      "min": -60,
+      "max": 12,
+      "origin": "by eye"
+    }
+  },
+  "let": {
+    "n": "{=whole(length)}",
+    "x": "{=(-1 if direction == 'left' else 1 if direction == 'right' else 0) * travel}",
+    "y": "{=(-1 if direction == 'up' else 1 if direction == 'down' else 0) * travel}"
+  },
+  "styles": [
+    {
+      "id": "whip-out",
+      "name": "Whip out, {=direction}",
+      "anchor": "cut",
+      "tracks": {
+        "position": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [
+              {
+                "at": "f:{=k - n}",
+                "v": ["{=x * (k / n) ** snap}", "{=y * (k / n) ** snap}"]
+              }
+            ]
+          }
+        ],
+        "shutter_deg": [{"at": "f:{=-n}", "v": "{=shutter}"}, {"at": "f:0", "v": "{=shutter}"}]
+      }
+    },
+    {
+      "id": "whip-in",
+      "name": "Whip in, {=direction}",
+      "anchor": "cut",
+      "tracks": {
+        "position": [
+          {
+            "repeat": "k",
+            "times": "{=n + 1}",
+            "items": [
+              {
+                "at": "f:{=k}",
+                "v": [
+                  "{=-x * (1 - k / n) ** snap}",
+                  "{=-y * (1 - k / n) ** snap}"
+                ]
+              }
+            ]
+          }
+        ],
+        "shutter_deg": [{"at": "f:0", "v": "{=shutter}"}, {"at": "f:{=n}", "v": "{=shutter}"}]
+      }
+    }
+  ],
+  "steps": [
+    {"op": "style", "layer": "{=before}", "style": "whip-out", "at": "{=at}"},
+    {"op": "style", "layer": "{=after}", "style": "whip-in", "at": "{=at}"},
+    {"op": "set", "layer": "{=before}", "prop": "edges", "value": "mirror"},
+    {"op": "set", "layer": "{=after}", "prop": "edges", "value": "mirror"},
+    {
+      "if": "{=sound != None}",
+      "op": "place",
+      "media": "{=sound}",
+      "at": "{=at}",
+      "anchor": "peak",
+      "gain": "{=sound_gain}"
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, frames(-n - 1))} --to {=pos(at, frames(n + 2))}"],
+  "fails": [
+    "The mirrored picture beside the frame shows before it smears: raise shutter or snap, or shorten length.",
+    "It feels late: the eye takes the smear's middle for the cut; put the cut a frame or two before the beat."
+  ],
+  "sources": [
+    {
+      "name": "premiumbeat",
+      "url": "https://www.premiumbeat.com/blog/create-whip-pan-using-built-effects-premiere-pro/",
+      "says": "a whip made with offset and blur over 10 frames across the cut"
+    }
+  ]
+}

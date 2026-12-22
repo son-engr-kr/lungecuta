@@ -1,0 +1,124 @@
+{
+  "id": "freeze-cutout",
+  "name": "Freeze and cut out",
+  "family": "layer",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The picture stops, the background drains away, and the person steps out of it a size larger, like a paper cut-out; a name or a word can stand behind them.",
+  "use": "To introduce someone or something, in sport, trailers, fan edits; on a hit in the music, with the sound of a shutter.",
+  "avoid": "On a blurred frame, and more than a few times: it stops the piece each time.",
+  "needs": ["macOS 12 or later, for finding the person", "one sharp instant with the person clear of the background"],
+  "words": ["freeze frame intro", "character intro", "cutout", "sticker", "name title", "pop out"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long it stands",
+      "default": "{='b:4' if on_grid else '2s'}",
+      "origin": "by eye"
+    },
+    "who": {
+      "type": "choice",
+      "about": "who is found on each frame: the people, or whatever stands out from its background",
+      "choices": ["person", "subject"],
+      "default": "person"
+    },
+    "text": {"type": "text", "about": "words to stand behind the person", "optional": true},
+    "css": {
+      "type": "text",
+      "about": "the look of the type, as CSS (see kinetic-title)",
+      "default": "",
+      "origin": "by eye"
+    },
+    "grow": {
+      "type": "number",
+      "about": "how much larger the person gets, as a ratio",
+      "default": 1.06,
+      "min": 1,
+      "max": 2,
+      "origin": "by eye"
+    },
+    "colour": {
+      "type": "number",
+      "about": "how much colour the background keeps, 0 to 1",
+      "default": 0.0,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "dark": {
+      "type": "number",
+      "about": "how much darker the background gets, in stops",
+      "default": 1.5,
+      "min": 0,
+      "max": 8,
+      "origin": "by eye"
+    },
+    "feather": {
+      "type": "number",
+      "about": "how soft the person's edge is, a fraction of the frame's height",
+      "default": 0.003,
+      "min": 0,
+      "max": 0.1,
+      "origin": "by eye"
+    }
+  },
+  "let": {"over": "{=pos(at, length)}"},
+  "styles": [
+    {
+      "id": "drained",
+      "name": "Drained",
+      "grade": [{"op": "primary", "saturation": "{=colour}", "offset": "{=in_stops(-dark)}"}]
+    },
+    {
+      "id": "step-out",
+      "name": "Step out",
+      "anchor": "cut",
+      "tracks": {
+        "scale": [
+          {"at": "f:0", "v": 1.0},
+          {"at": "0.2s", "v": "{=grow}", "ease": "out"},
+          {
+            "at": "f:{=max(whole(length) - 1, whole('0.2s') + 1)}",
+            "v": "{=grow * 1.01}"
+          }
+        ]
+      }
+    }
+  ],
+  "pages": ["words.html"],
+  "steps": [
+    {"op": "speed", "layer": "{=layer}", "speed": 0, "from": "{=at}", "to": "{=over}"},
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "held"},
+    {"op": "duplicate", "layer": "$held", "as": "front"},
+    {"op": "look", "layer": "$held", "look": "drained"},
+    {"op": "masks", "layer": "$front", "masks": [{"shape": "{=who}", "feather": "{=feather}"}]},
+    {"op": "style", "layer": "$front", "style": "step-out", "at": "{=at}"},
+    {
+      "if": "{=text != None}",
+      "op": "graphic",
+      "page": "graphics/words.html",
+      "at": "{=at}",
+      "to": "{=over}",
+      "as": "words",
+      "params": {
+        "text": "{=text}",
+        "by": "word",
+        "motion": "slam",
+        "times": [0.1, 0.2],
+        "enter": 0.2,
+        "fit": [0.88, 0.6],
+        "css": "{=css}"
+      }
+    },
+    {"if": "{=text != None}", "op": "stack", "layer": "$words", "below": "$front"}
+  ],
+  "check": [
+    "lungecuta still {=comp} --at {=pos(at, 'f:8')}",
+    "lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-2')} --to {=pos(at, 'f:8')}"
+  ],
+  "fails": [
+    "A ghost of the person's edge shows behind them: raise grow or dark.",
+    "The cut-out has holes or takes a piece of the wall with it: another instant, or who subject.",
+    "The person sees no words in the editor: it does not draw a page under footage; show them a still or a draft render."
+  ]
+}

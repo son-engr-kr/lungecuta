@@ -50,9 +50,10 @@ the Phase 0 media tests need samples of your own (see Conventions).
   minimal style instance (`schema/style.py`: linked speed and scale tracks from
   `styles/`, the speed integrated exactly; `lungecuta op style`), and looks (styles holding a
   grade, linked from a node: `lungecuta op look`), and motion blur of a layer's own movement
-  over its shutter (`motion_blur.shutter_deg`). Not written yet: flow retiming and the
-  vector blur of motion inside footage, parallel nodes, FCPXML transforms. Graphics under
-  footage render through the inverse output view; the editor does not draw them yet.
+  over its shutter (`motion_blur.shutter_deg`), and of what moves in the footage by averaging
+  its frames (`motion_blur.footage`), and `flow` retiming (macOS's frame-rate conversion, D18).
+  Not written yet: the vector blur of motion inside footage, parallel nodes, FCPXML transforms.
+  Graphics under footage render through the inverse output view; the editor does not draw them yet.
 - **M3 has started**: `lungecuta serve` opens the editor (`server.py`, `editor.py`,
   `preview.py`, `journal.py`, `web/`): the viewer on proxies through PyAV, the timeline with the beat
   grid, layers packed into tracks with each shot's first frame,
@@ -131,6 +132,22 @@ the Phase 0 media tests need samples of your own (see Conventions).
 - **A render fits a size budget** (`--max-size 10MiB --height 720`, 2026-11-27): the preset's
   encode if it fits, else x264's two passes, lowered by the measured excess; `verify` takes
   both options (08-deliver.md, A size budget).
+- **An agent has techniques, notes, the person's taste and measured eyes** (2026-12-22,
+  [docs/design/11-craft.md](docs/design/11-craft.md), D18 and D19). 47 techniques are data
+  (`src/lungecuta/data/techniques/`, `techniques.py`, `arithmetic.py`), found by
+  `lungecuta techniques` and put on by `lungecuta op technique` as one batch edit; notes on
+  deciding are Markdown (`data/craft/`, `lungecuta craft`), and `taste.md` is what the person
+  likes (`lungecuta taste`). `lungecuta subject`, `moments`, `study` and `review` measure a
+  frame, a clip, a finished video and an edit (`seeing.py`, `moments.py`, `shots.py`,
+  `study.py`, `measures.py`, `wording.py`, `review.py`). The engine gained for them mattes from
+  macOS's Vision (`mattes.py`, `apple.py`), added light, mirrored edges, held pictures, position
+  and exposure tracks, several styles a layer and the `cut` anchor. Tests put every technique on
+  a comp and check that notes name only commands, parameters and sources there are
+  (`tests/test_techniques.py`, `tests/test_technique_cards.py`, `tests/test_craft.py`): keep
+  them when either changes. What a cut is, to a viewer, is one module (`pictures.py`), asked by
+  `review`, `lint`, `audio-check`, `op sfx --on cuts` and the techniques. A card may come from
+  anyone, so what it names and works out is bounded (`schema/technique.py`, `arithmetic.py`,
+  `tests/test_card_limits.py`).
 - **The time an edit takes is logged**: every lungecuta command run in a project, with its
   time, duration, parameters and outcome (`activity.py`, `cache/lungecuta/commands.jsonl`), and
   `lungecuta stages` turns that and the editor's journal into minutes by stage, for Phase 0's
@@ -261,6 +278,8 @@ Decided in this repository rather than taken from Pickapicka:
 | PyTorch | 2.14.1, MPS available |
 | Chromium | Playwright 1.63.0: chrome-headless-shell and Chrome for Testing, both 153.0.8010.12 |
 | Gyroflow | 1.6.3, the macOS disk image from its GitHub release, pinned (`src/lungecuta/gyroflow.py`; GPL-3.0: run as a subprocess only) |
+| TransNet V2 | the authors' TensorFlow weights at commit 85cef72 (`src/lungecuta/shots.py`; MIT), run in PyTorch on the CPU |
+| PyObjC | 13.1, for VideoToolbox, Vision, Quartz and CoreMedia (`src/lungecuta/apple.py`; MIT) |
 | Kokoro-82M | v1.0, kokoro-onnx's release `model-files-v1.1` (`kokoro-v1.0.onnx`, `voices-v1.0.bin`), pinned (`src/lungecuta/voice.py`); onnxruntime 1.31.0 on the CPU, misaki 0.9.4, spaCy 3.8.16 with `en_core_web_sm` 3.8.0 |
 | DaVinci Resolve | 21.0.4 free. Blackmagic's 21.1 notes: "Advanced scripting now requires DaVinci Resolve Studio" (secondary sources: Python scripting moved to Studio). Phase 0 uses File > Import > Timeline, never scripting |
 
@@ -438,6 +457,46 @@ describes.
   point of the P3 D65 views. Under it the GPU views pass; under the first wording (1 code
   anywhere from the default) the GPU forward view fails on 6 of 4,146,689 points by up to
   2.19 codes, near black.
+- D18 and D19 as wholes: macOS's frame-rate conversion instead of RIFE and its Vision for
+  mattes; techniques, notes and taste as files (*proposed*, 2026-12-22).
+- Styles on a layer: any number acting together, positions and rotations added, scales and
+  opacities multiplied, stops added, the widest acting shutter holding; `exposure` one value a
+  frame after the grade; the `cut` anchor on the first frame at or after its time (*proposed*,
+  `docs/design/03-project-format.md`, M2's part of styles).
+- Held pictures (`step`) with the shutter as degrees of the whole held time; the footage's own
+  blur reading at most 4 GiB of frames ahead; added light by coverage, an added page taking its
+  place in the stack and not drawn live; a mirrored layer's seam up to a pixel off under a
+  rotation; mattes found before the grade, frame by frame (*proposed*,
+  `docs/design/06-editing.md`).
+- A cut, a key or a move onto a frame of a layer that starts between frames is written in beats,
+  or in the last 10 microsecond step that lands there, and a source time in seconds as the nearest
+  step on the same frame of the clip; a split's parts keep the fades and transitions of their own
+  ends, and a split inside a transition is refused; `op speed 0` holds the frame shown on the
+  range's first; a style, or a technique with other values, takes the place of the one already
+  there (*proposed*, `docs/design/06-editing.md`, Edit operations and Speed).
+- The techniques' starting values whose `origin` is `by eye`, their small arithmetic and its
+  limits (500 characters and 60 levels an expression, a million values a card, 2,000 steps an
+  edit), how words find one, and the order the project, the person's library and lungecuta are
+  looked in (*proposed*, `docs/design/11-craft.md`).
+- What a frame's subject is, how close is close, and every threshold of `moments` and `review`
+  with no source named beside it, with what `measures.py` needs before it says that the cutting
+  follows the sound (*proposed*, `docs/design/11-craft.md`).
+- What a cut is: where one layer that covers nine tenths of the frame at half opacity or more
+  gives way to another, a copy that only sounds, an echo and a split that goes on making none
+  (`src/lungecuta/pictures.py`, *proposed*).
+- `lungecuta verify` passing a cut whose two sides are the same picture, and lint's rule for
+  repeated shots not counting copies of one shot shown together, a layer nobody sees, or a frame
+  held on across a cut (*proposed*).
+- An edit that shows more of a shot's beginning moves its `start` back and counts every time in
+  the layer from there (*proposed*, `docs/design/06-editing.md`, Edit operations).
+- Sizes fitted into a box and proxies' widths rounded to the nearest pixel, an odd proxy width
+  to the nearest even one, and a clip with fewer lines than the proxies kept at its own size
+  (*proposed*, `docs/design/02-media.md`).
+- A command that fails prints one JSON object with the error's type and message, the traceback
+  going to stderr alone (*proposed*, `docs/design/09-agent-interface.md`, Failures).
+- The flash rule's field reaching past the sides of a picture narrower than it, and `review`
+  putting the preview's frames through the rule (*proposed*, `docs/design/09-agent-interface.md`,
+  Lint).
 - **The proxy format and its parity criterion** (D7, amended): no ProRes profile passed;
   lossless FFV1 4:4:4 passed at 19 times the size and is used provisionally, with the gate
   in R'G'B' codes because 2 DI codes cannot be reached by a proxy downscaled before the
@@ -488,5 +547,14 @@ Each is labelled where it is cited; collected here so none is mistaken for a fac
   Chromium's in order (a title by up to 80 codes on 24,230 pixels, in one of five runs at 4
   and one of six at 6), and why a page drawing SVG strokes varies between two runs of one Chromium
   (`bench/RESULTS.md`, Graphics captures)
+- how `flow` compares with Resolve free's Optical Flow on the user's ramps, and how both it and
+  the mattes change with macOS (one version measured)
+- whether `review`'s thresholds part good cuts from bad ones: they were set on one film and nine
+  small comps
+- why macOS's frame-rate conversion now and then rounds a few samples another way (3 and 8 of 84
+  frames in two runs), and what in it carries the mean of earlier frames over on a busy GPU, which
+  lungecuta avoids by giving it frames whose mean is nothing (`bench/RESULTS.md`)
+- how often a study misses a cut: it does under a whip and at a jump inside one set-up, seen on
+  one or two of each (`bench/RESULTS.md`)
 - which licence PyAV's wheel is under: it calls its FFmpeg libraries LGPL v3 but ships
   libx264 and libx265 ([08-deliver.md](docs/design/08-deliver.md#licences))

@@ -16,9 +16,10 @@ def test_each_command_in_a_project_is_logged_with_its_time_and_outcome(cut_proje
     failed = runner.invoke(main, ["op", "move", "main", "nothing", "--by", "b:1", "--project", str(cut_project)])
     assert failed.exit_code != 0
     runner.invoke(main, ["doctor"])  # no project: not logged anywhere
+    runner.invoke(main, ["craft", "pace", "--project", str(cut_project)], catch_exceptions=False)  # one that needs no project
     logged = activity.commands(cut_project)
     assert [(e["command"], e["ok"], e["via"]) for e in logged] == [
-        ("status", True, "cli"), ("op move", True, "cli"), ("op move", False, "cli")]
+        ("status", True, "cli"), ("op move", True, "cli"), ("op move", False, "cli"), ("craft", True, "cli")]
     assert logged[1]["params"]["comp"] == "main" and logged[1]["params"]["by"] == "b:1"
     assert all(e["seconds"] >= 0 and e["time"][:4].isdigit() for e in logged)
 

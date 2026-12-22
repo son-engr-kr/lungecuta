@@ -180,6 +180,8 @@ offsets reported by `lungecuta audio-check`.
 Style library UI, linked instances with overrides, the agent writing a style from a
 description and proving it with a sheet; `lungecuta lint`; `lungecuta diff`.
 
+Techniques, craft notes, the person's taste, studies of finished videos and the review of an
+edit are written ahead ([11-craft.md](11-craft.md), D19).
 
 **Exit:** three styles described in words, created, adjusted by the user and applied to
 several places each in one edit.

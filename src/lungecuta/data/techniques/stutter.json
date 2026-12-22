@@ -1,0 +1,62 @@
+{
+  "id": "stutter",
+  "name": "Stutter",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "A few frames catch and repeat, like a needle stuck in the groove, and then the shot runs on.",
+  "use": "On a roll or a fill in the music, a vocal chop, just before a drop; the picture does what the sound does.",
+  "avoid": "Where the music does not stutter too; it then looks like a fault.",
+  "words": ["glitch", "repeat", "chop", "loop", "scratch", "beat repeat"],
+  "params": {
+    "grain": {
+      "type": "span",
+      "about": "how long the piece is that repeats",
+      "default": "{='b:0.25' if on_grid else '0.12s'}",
+      "origin": "by eye"
+    },
+    "times": {
+      "type": "integer",
+      "about": "how many times it plays",
+      "default": 4,
+      "min": 2,
+      "max": 64,
+      "origin": "by eye"
+    }
+  },
+  "let": {
+    "n": "{=max(2, whole(grain))}",
+    "f0": "{=frame(at)}",
+    "s0": "{=shows(layer, f0) + middle(layer)}",
+    "s1": "{=s0 + round((n - 1) * source_rate(layer) / rate)}"
+  },
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "f:{=f0}", "to": "f:{=f0 + n * times}", "as": "stuck"},
+    {"op": "remap", "layer": "$stuck"},
+    {
+      "repeat": "k",
+      "times": "{=times}",
+      "items": [
+        {
+          "op": "key",
+          "layer": "$stuck",
+          "prop": "remap",
+          "at": "f:{=f0 + k * n}",
+          "value": "{=seconds(s0 / source_rate(layer))}"
+        },
+        {
+          "op": "key",
+          "layer": "$stuck",
+          "prop": "remap",
+          "at": "f:{=f0 + (k + 1) * n - 1}",
+          "value": "{=seconds(s1 / source_rate(layer))}"
+        }
+      ]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=at} --to {=frames(f0 + 2 * n + 1)}"],
+  "fails": [
+    "It is not seen: the piece holds no movement; put it on a gesture.",
+    "After it the shot jumps ahead: the shot runs on as if it had never caught; slip the part after it back if the jump hurts."
+  ]
+}

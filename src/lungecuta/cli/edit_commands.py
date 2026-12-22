@@ -7,11 +7,14 @@ from typing import Any
 
 import click
 
-from .. import ops
+from .. import ops, techniques
 from ..schema.comp import (AudioLayer, Cdl, Datamosh, FootageLayer, FootageMotionBlur, Grain, GraphicsLayer, Halation, Lut,
                            Matte, PageMotionBlur, Primary, RgbSplit, Transform, Vignette)
 from .common import fields_help, main, print_json, project_of, project_option
 from .steps import run_steps
+
+PUTTING_ON = "lungecuta.putting_on"  # in click's context: the techniques being put on, outermost first, and how many steps each has
+MOST_STEPS = 2_000  # of the techniques one edit puts on, those inside one another together
 
 # What a property's value means, for the operations that set one
 PROPERTIES = "\n\n".join([
@@ -375,6 +378,36 @@ def op_batch(comp: str, operations: str | None, plan: Path | None, project_dir: 
     assert (operations is None) != (plan is None), "give the steps with --ops or --file, not both and not neither"
     listed = json.loads(operations if plan is None else plan.read_text(encoding="utf-8"))
     print_json(run_steps(op, project_of(project_dir), comp, listed))
+
+
+@op.command("technique")
+@click.argument("comp")
+@click.argument("name")
+@click.option("--at", help="Where: the cut, or a position the shot is on screen (b:16).")
+@click.option("--layer", help="The shot it goes on; for a technique on a cut, the one after the cut, or both as BEFORE,AFTER.")
+@click.option("--params", help='What to set, as JSON: \'{"amount": 1.2, "length": "0.2s"}\' (lungecuta technique NAME '
+              'lists the parameters, what each changes and where its default is from).')
+@click.option("--show", is_flag=True, help="Print what it would write and run, and change nothing.")
+@project_option
+def op_technique(comp: str, name: str, at: str | None, layer: str | None, params: str | None, show: bool,
+                 project_dir: Path | None) -> None:
+    """Put technique NAME on COMP as one edit (lungecuta techniques finds one). It writes the
+    styles and pages it uses into the project, which then owns them: change them there, and
+    every place that uses them follows. The result's `check` holds the commands that show
+    whether it landed, and `fails` how it goes wrong."""
+    project = project_of(project_dir)
+    putting_on = click.get_current_context().meta.setdefault(PUTTING_ON, {})  # a technique's steps may be techniques
+    assert name not in putting_on, f"{' > '.join([*putting_on, name])}: a technique whose steps lead back to itself"
+    plan = techniques.plan(project, name, comp, at, layer, json.loads(params) if params else {})
+    if show:
+        print_json(plan.said() | {"steps": plan.steps, "pages": sorted(plan.pages),
+                                  "writes": [style.model_dump(mode="json", exclude_unset=True) for style in plan.styles.values()]})
+        return
+    putting_on[name] = len(plan.steps)
+    assert (count := sum(putting_on.values())) <= MOST_STEPS, f"{name} comes to {count} steps, over the {MOST_STEPS} of one edit"
+    made = run_steps(op, project, comp, plan.steps, plan.files(project)) | plan.said()
+    putting_on.pop(name)
+    print_json(made)
 
 
 @op.command("effect", epilog="\n\n".join(fields_help(model.model_fields["type"].annotation.__args__[0], model)

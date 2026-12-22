@@ -1,0 +1,132 @@
+{
+  "id": "split-screen",
+  "name": "Split screen",
+  "family": "layer",
+  "on": "comp",
+  "looks": "Two or more pictures stand side by side, arriving one after another.",
+  "use": "To show things happening at once, before and after, a call and its answer; on a run of beats, one panel a beat.",
+  "avoid": "With shots that each need to be looked at: a split frame is read as one pattern.",
+  "needs": ["clips whose subjects survive a narrow frame (focus)"],
+  "words": ["multi screen", "panels", "collage", "side by side", "grid", "comparison"],
+  "params": {
+    "shots": {
+      "type": "list",
+      "about": "the panels in order: [{\"media\": \"C0012\", \"source\": \"2.5s\"}, ...]"
+    },
+    "to": {"type": "position", "about": "where they end"},
+    "layout": {
+      "type": "choice",
+      "about": "columns stand side by side, rows one above another",
+      "choices": ["columns", "rows"],
+      "default": "columns"
+    },
+    "stagger": {
+      "type": "span",
+      "about": "the time from one panel's arrival to the next",
+      "default": "0s",
+      "origin": "by eye"
+    },
+    "gap": {
+      "type": "number",
+      "about": "the space between panels, a fraction of the frame's width",
+      "default": 0.008,
+      "min": 0,
+      "max": 0.3,
+      "origin": "by eye"
+    },
+    "focus": {
+      "type": "list",
+      "about": "for each panel, where its subject is across the clip (down it, for rows), 0 to 1; the middle when absent",
+      "default": [],
+      "origin": "by eye"
+    }
+  },
+  "let": {"n": "{=len(shots)}"},
+  "must": [
+    {
+      "that": "{=n < 2 or frame(pos(at, part(stagger, n - 1))) < frame(to)}",
+      "says": "panel {=n} would come after {=to}, where all of them end: a shorter stagger, or a later `to`"
+    }
+  ],
+  "steps": [
+    {
+      "repeat": "k",
+      "times": "{=n}",
+      "items": [
+        {
+          "op": "place",
+          "media": "{=shots[k]['media']}",
+          "source": "{=shots[k]['source'] if 'source' in shots[k] else None}",
+          "at": "{=pos(at, part(stagger, k)) if k and in_frames(stagger) > 0 else at}",
+          "to": "{=to}",
+          "size": "fill",
+          "as": "panel{=k}"
+        },
+        {
+          "if": "{=layout == 'columns'}",
+          "op": "masks",
+          "layer": "$panel{=k}",
+          "masks": [
+            {
+              "shape": "rectangle",
+              "size": [
+                "{=(1 / n - gap) * cover(shots[k]['media'])[0]}",
+                "{=cover(shots[k]['media'])[1]}"
+              ],
+              "centre": [
+                "{=max(cover(shots[k]['media'])[0] / n / 2, min(1 - cover(shots[k]['media'])[0] / n / 2, focus[k] if k < len(focus) else 0.5))}",
+                0.5
+              ]
+            }
+          ]
+        },
+        {
+          "if": "{=layout == 'columns'}",
+          "op": "set",
+          "layer": "$panel{=k}",
+          "prop": "position",
+          "value": [
+            "{=(k + 0.5) / n - (max(cover(shots[k]['media'])[0] / n / 2, min(1 - cover(shots[k]['media'])[0] / n / 2, focus[k] if k < len(focus) else 0.5)) - 0.5) / cover(shots[k]['media'])[0]}",
+            0.5
+          ]
+        },
+        {
+          "if": "{=layout == 'rows'}",
+          "op": "masks",
+          "layer": "$panel{=k}",
+          "masks": [
+            {
+              "shape": "rectangle",
+              "size": [
+                "{=cover(shots[k]['media'])[0]}",
+                "{=(1 / n - gap * aspect) * cover(shots[k]['media'])[1]}"
+              ],
+              "centre": [
+                0.5,
+                "{=max(cover(shots[k]['media'])[1] / n / 2, min(1 - cover(shots[k]['media'])[1] / n / 2, focus[k] if k < len(focus) else 0.5))}"
+              ]
+            }
+          ]
+        },
+        {
+          "if": "{=layout == 'rows'}",
+          "op": "set",
+          "layer": "$panel{=k}",
+          "prop": "position",
+          "value": [
+            0.5,
+            "{=(k + 0.5) / n - (max(cover(shots[k]['media'])[1] / n / 2, min(1 - cover(shots[k]['media'])[1] / n / 2, focus[k] if k < len(focus) else 0.5)) - 0.5) / cover(shots[k]['media'])[1]}"
+          ]
+        }
+      ]
+    }
+  ],
+  "check": [
+    "lungecuta still {=comp} --at {=pos(to, 'f:-1')}",
+    "lungecuta sheet {=comp} --every f:6 --from {=at} --to {=to}"
+  ],
+  "fails": [
+    "A face is cut in half: set focus for that panel (lungecuta subject --media KEY finds it).",
+    "What is under the panels shows between them: that is the comp below; end those shots where the panels begin for black."
+  ]
+}

@@ -1,0 +1,99 @@
+{
+  "id": "echo-trail",
+  "name": "Echo trail",
+  "family": "layer",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "Ghosts of the last moments hang behind whoever moves, each fainter than the next.",
+  "use": "For dance, sport and fights in slow, wide movement; for memory and dizziness.",
+  "avoid": "In a crowded frame, and with a moving camera when the trail is of everything.",
+  "needs": ["footage before the shot's in point: count times gap of it", "macOS 12 or later when it follows a person"],
+  "words": ["motion trail", "ghost", "afterimage", "clone trail", "time echo"],
+  "params": {
+    "who": {
+      "type": "choice",
+      "about": "what leaves the trail",
+      "choices": ["person", "subject", "everything"],
+      "default": "person"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true},
+    "count": {
+      "type": "integer",
+      "about": "how many ghosts",
+      "default": 4,
+      "min": 1,
+      "max": 12,
+      "origin": "by eye"
+    },
+    "gap": {
+      "type": "span",
+      "about": "the time from one ghost to the next",
+      "default": "0.1s",
+      "origin": "by eye"
+    },
+    "strength": {
+      "type": "number",
+      "about": "how solid the newest ghost is, 0 to 1",
+      "default": 0.6,
+      "min": 0.01,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "decay": {
+      "type": "number",
+      "about": "how solid each is beside the one before it",
+      "default": 0.7,
+      "min": 0.05,
+      "max": 0.99,
+      "origin": "by eye"
+    }
+  },
+  "let": {
+    "over": "{=to if to != None else until(layer)}",
+    "back": "{=max(1, round(in_frames(gap) * source_rate(layer) / rate))}"
+  },
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "now"},
+    {"if": "{=who != 'everything'}", "op": "duplicate", "layer": "$now", "as": "front"},
+    {
+      "if": "{=who != 'everything'}",
+      "op": "masks",
+      "layer": "$front",
+      "masks": [{"shape": "{=who}", "feather": 0.003}]
+    },
+    {
+      "repeat": "k",
+      "times": "{=count}",
+      "items": [
+        {"op": "duplicate", "layer": "$now", "as": "ghost{=count - k}"},
+        {"op": "slip", "layer": "$ghost{=count - k}", "by": "f:{=-back * (count - k)}"},
+        {
+          "if": "{=who != 'everything'}",
+          "op": "masks",
+          "layer": "$ghost{=count - k}",
+          "masks": [{"shape": "{=who}", "feather": 0.003}]
+        },
+        {
+          "op": "set",
+          "layer": "$ghost{=count - k}",
+          "prop": "opacity",
+          "value": "{=strength * decay ** (count - k - 1)}"
+        },
+        {
+          "if": "{=k > 0}",
+          "op": "stack",
+          "layer": "$ghost{=count - k}",
+          "above": "$ghost{=count - k + 1}"
+        }
+      ]
+    }
+  ],
+  "check": [
+    "lungecuta still {=comp} --at {=pos(at, 'f:10')}",
+    "lungecuta sheet {=comp} --every f:4 --from {=at} --to {=over}"
+  ],
+  "fails": [
+    "It is refused for want of source: the shot begins too near the clip's start; slip it later.",
+    "It is mush: fewer ghosts, further apart."
+  ]
+}

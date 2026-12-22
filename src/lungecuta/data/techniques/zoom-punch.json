@@ -1,0 +1,110 @@
+{
+  "id": "zoom-punch",
+  "name": "Zoom punch",
+  "family": "camera",
+  "on": "shot",
+  "takes": ["footage", "comp", "graphics"],
+  "looks": "The frame jolts closer on the beat and eases back, a thump you can see.",
+  "use": "On kicks and stabs, once or as a pulse over a few bars (`times`, `every`); on a word in a title.",
+  "avoid": "On every beat of a whole piece, and on calm music. Keep the strongest for the drop.",
+  "words": ["pulse", "bump", "beat zoom", "thump", "bounce", "kick", "hit harder", "emphasis"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "how much closer it gets, as a ratio",
+      "default": 1.12,
+      "min": 1,
+      "max": 3,
+      "origin": "by eye"
+    },
+    "attack": {
+      "type": "span",
+      "about": "how long it takes to get there; it is closest on the beat",
+      "default": "f:2",
+      "origin": "by eye"
+    },
+    "settle": {
+      "type": "span",
+      "about": "how long it takes to ease back",
+      "default": "0.35s",
+      "origin": "by eye"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur of the move, as a shutter in degrees; 0 for none",
+      "default": 180.0,
+      "min": 0,
+      "max": 720,
+      "origin": "red"
+    },
+    "times": {
+      "type": "integer",
+      "about": "how many times, one every `every`",
+      "default": 1,
+      "min": 1,
+      "max": 256,
+      "origin": "by eye"
+    },
+    "every": {
+      "type": "span",
+      "about": "the time from one to the next",
+      "default": "{='b:1' if on_grid else '0.5s'}",
+      "origin": "by eye"
+    }
+  },
+  "must": [
+    {
+      "that": "{=times == 1 or frame(pos(at, part(every, times - 1))) < end(layer)}",
+      "says": "punch {=times}, one every {=every}, is past the end of {=layer} (f:{=end(layer)}): give fewer, or put the rest on the shots after it"
+    }
+  ],
+  "styles": [
+    {
+      "id": "punch",
+      "name": "Punch {=amount}",
+      "anchor": "cut",
+      "tracks": {
+        "scale": [
+          {"at": "{=minus(attack)}", "v": 1.0},
+          {"at": "f:0", "v": "{=amount}", "ease": "in"},
+          {"at": "{=settle}", "v": 1.0, "ease": "out"}
+        ],
+        "shutter_deg": [
+          {"at": "{=minus(attack)}", "v": "{=shutter}"},
+          {"at": "{=settle}", "v": "{=shutter}"}
+        ]
+      }
+    }
+  ],
+  "steps": [
+    {
+      "repeat": "k",
+      "times": "{=times}",
+      "items": [
+        {
+          "op": "style",
+          "layer": "{=layer}",
+          "style": "punch",
+          "at": "{=pos(at, part(every, k)) if k else at}"
+        }
+      ]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-3')} --to {=pos(at, plus('f:1', settle))}"],
+  "fails": [
+    "It lands late: it peaks on the beat's frame; with a soft kick start it a frame earlier.",
+    "It is only seen as a wobble: make amount larger and settle shorter."
+  ],
+  "sources": [
+    {
+      "name": "red",
+      "url": "https://www.red.com/red-101/shutter-angle-tutorial",
+      "says": "near 180 degrees is the usual film look; a wider shutter smears more"
+    },
+    {
+      "name": "scripthooks",
+      "url": "https://scripthooks.ai/blog/weekly-trends-august-9-2026",
+      "says": "zoom punches from 100 to 130 % over 4 to 6 frames, two or three in a row"
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "id": "beat-cuts",
+  "name": "Cuts on the beat",
+  "family": "cut",
+  "on": "comp",
+  "looks": "A run of shots, each beginning on a beat, a steady pulse the eye soon feels.",
+  "use": "As the floor of a music edit: first lay the run down, then break it where something matters.",
+  "avoid": "As the whole edit. A cut on every beat for a minute tires; vary `every` by section, hold a shot through a cut the ear expects, and come back.",
+  "needs": ["shots chosen, each with a source in point and enough footage after it"],
+  "words": ["montage", "rhythm", "sync", "music video", "cut to the beat"],
+  "params": {
+    "shots": {
+      "type": "list",
+      "about": "the shots in order: [{\"media\": \"C0012\", \"source\": \"2.5s\"}, ...]; from the clip's start without source, and a photo has none"
+    },
+    "every": {
+      "type": "span",
+      "about": "how long each shot lasts",
+      "default": "{='b:2' if on_grid else '1s'}",
+      "origin": "by eye"
+    },
+    "size": {
+      "type": "choice",
+      "about": "fit shows the whole clip, fill covers the frame",
+      "choices": ["fit", "fill", "own"],
+      "default": "fill"
+    },
+    "early": {
+      "type": "integer",
+      "about": "how many frames before its beat each cut comes: a cut exactly on the beat can feel late, and editors move it 1 to 4 frames ahead",
+      "default": 0,
+      "min": 0,
+      "max": 12,
+      "origin": "by eye"
+    }
+  },
+  "steps": [
+    {
+      "op": "cut",
+      "shots": [
+        {
+          "repeat": "k",
+          "times": "{=len(shots)}",
+          "items": [
+            {
+              "media": "{=shots[k]['media']}",
+              "source": "{=shots[k]['source'] if 'source' in shots[k] else None}",
+              "size": "{=size}",
+              "at": "{=(frames(max(0, frame((pos(at, part(every, k)) if k else at)) - early)) if early else (pos(at, part(every, k)) if k else at))}",
+              "to": "{=(frames(max(0, frame(pos(at, part(every, k + 1))) - early)) if early else pos(at, part(every, k + 1))) if k + 1 < len(shots) else pos(at, part(every, k + 1))}"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "check": [
+    "lungecuta audio-check {=comp} --from {=at} --to {=pos(at, part(every, len(shots)))}",
+    "lungecuta sheet {=comp} --every {='b:1' if on_grid else 'f:15'} --from {=at} --to {=pos(at, part(every, len(shots)))}"
+  ],
+  "fails": [
+    "The cuts are on the beat and still feel late: eyes take a moment; give `early` a frame or two (one cut alone: lungecuta op roll --by f:-1).",
+    "It is dull: the shots are all of one size or all move the same way; alternate close and wide, still and moving."
+  ],
+  "sources": [
+    {
+      "name": "zacmcdonald",
+      "url": "https://zacmcdonald.com/notes/video/sync-video-cuts-to-the-beat/",
+      "says": "about 2 to 4 bars a shot in a verse, 1 to 2 before the chorus and 1 in it; cuts 2 to 4 frames before the beat"
+    }
+  ]
+}

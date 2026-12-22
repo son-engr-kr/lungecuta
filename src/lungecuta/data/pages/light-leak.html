@@ -1,0 +1,54 @@
+<!doctype html>
+<!-- Written by the lungecuta technique light-leak; this copy is the project's to change. Warm
+     light sweeping through the frame as if the camera's back had opened, on black: the
+     layer is added to the picture's light (blend add), where black adds nothing, and faint
+     light keeps finer steps on black than it would half transparent. params: colours (CSS colours),
+     strength (0 to 1), length and peak in seconds of layer time, seed, and drift, how far
+     the light travels in widths of the frame. Everything is computed from t. -->
+<html><head><meta charset="utf-8"><style>
+html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+canvas { display: block; width: 100%; height: 100%; }
+</style></head><body><canvas id="c"></canvas>
+<script>
+const params = JSON.parse(new URLSearchParams(location.search).get("params") || "{}");
+const { colours = ["#ff7a2a", "#ffb35c", "#ff3d3d"], strength = 0.8, length = 1, peak = length / 2, seed = 1, drift = 0.5 } = params;
+const canvas = document.getElementById("c"), ink = canvas.getContext("2d");
+canvas.width = innerWidth * devicePixelRatio;
+canvas.height = innerHeight * devicePixelRatio;
+const W = canvas.width, H = canvas.height;
+// A small generator with a state of its own (mulberry32), so a seed is always the same light.
+let state = seed >>> 0;
+const random = () => {
+  state = (state + 0x6d2b79f5) >>> 0;
+  let x = Math.imul(state ^ (state >>> 15), 1 | state);
+  x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+  return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+};
+const side = random() < 0.5 ? -1 : 1;
+const blobs = Array.from({ length: 6 }, (_, k) => ({
+  colour: colours[k % colours.length], x: 0.5 + side * (0.1 + 0.55 * random()), y: random(), r: 0.35 + 0.5 * random(),
+  squeeze: 0.35 + 0.5 * random(), speed: 0.6 + 0.8 * random(), late: (random() - 0.5) * 0.25 }));
+const rgb = (colour) => { ink.fillStyle = colour; const hex = ink.fillStyle; return [1, 3, 5].map((k) => parseInt(hex.slice(k, k + 2), 16)); };
+const inks = blobs.map((blob) => rgb(blob.colour));
+window.renderAt = (t) => {
+  ink.setTransform(1, 0, 0, 1, 0, 0);
+  ink.globalCompositeOperation = "source-over";
+  ink.fillStyle = "#000";
+  ink.fillRect(0, 0, W, H);
+  ink.globalCompositeOperation = "lighter";
+  blobs.forEach((blob, k) => {
+    const at = t - blob.late * length;
+    const share = at < peak ? at / Math.max(peak, 1e-6) : (length - at) / Math.max(length - peak, 1e-6);
+    const level = Math.max(0, Math.min(1, share)) ** 2 * strength;
+    if (level <= 0) return;
+    const x = (blob.x - side * drift * blob.speed * (at / length - 0.5)) * W, y = blob.y * H, r = blob.r * W;
+    ink.setTransform(blob.squeeze, 0, 0, 1, x, y);
+    const glow = ink.createRadialGradient(0, 0, 0, 0, 0, r);
+    const [red, green, blue] = inks[k];
+    for (let s = 0; s <= 8; s++) glow.addColorStop(s / 8, `rgba(${red},${green},${blue},${level * (1 - s / 8) ** 2})`);
+    ink.fillStyle = glow;
+    ink.fillRect(-r, -r, 2 * r, 2 * r);
+  });
+};
+window.ready = true;
+</script></body></html>

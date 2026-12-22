@@ -1,0 +1,41 @@
+{
+  "id": "match-cut",
+  "name": "Match cut",
+  "family": "cut",
+  "on": "cut",
+  "looks": "Two different shots share one shape in one place: the eye does not move, and the world changes around it.",
+  "use": "To say that two things are the same or that time has passed: a ball and the sun, a face then and now, two doors. Movement the same way in both makes it seamless.",
+  "avoid": "When the two have only size in common; the match has to mean something.",
+  "needs": [
+    "where the subject is on the last frame before the cut and on the first after it: lungecuta subject COMP --at P gives both"
+  ],
+  "words": ["graphic match", "seamless", "shape", "align"],
+  "params": {
+    "was_at": {
+      "type": "pair",
+      "about": "the subject's middle on the last frame of the first shot, fractions of the frame"
+    },
+    "was_size": {"type": "number", "about": "its height there, a fraction of the frame's"},
+    "is_at": {"type": "pair", "about": "its middle on the first frame of the second shot, as placed now"},
+    "is_size": {"type": "number", "about": "its height there"}
+  },
+  "let": {"grow": "{=was_size / is_size}"},
+  "steps": [
+    {"op": "set", "layer": "{=after}", "prop": "scale", "value": "{=scaled(after, grow)}"},
+    {
+      "op": "set",
+      "layer": "{=after}",
+      "prop": "position",
+      "value": [
+        "{=was_at[0] - (is_at[0] - placed(after)[0]) * grow}",
+        "{=was_at[1] - (is_at[1] - placed(after)[1]) * grow}"
+      ]
+    },
+    {"op": "set", "layer": "{=after}", "prop": "edges", "value": "mirror"}
+  ],
+  "check": ["lungecuta subject {=comp} --at {=pos(at, 'f:-1')} --at {=at}", "{='lungecuta framing ' + comp + ' ' + after if kind(after) == 'footage' else None}"],
+  "fails": [
+    "The second shot does not fill the frame (its edges are mirrored): choose a pair closer in size, or scale both shots up.",
+    "The shapes match and the light does not: grade the two to one brightness first."
+  ]
+}

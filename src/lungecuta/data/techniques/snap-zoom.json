@@ -1,0 +1,78 @@
+{
+  "id": "snap-zoom",
+  "name": "Snap zoom",
+  "family": "camera",
+  "on": "shot",
+  "takes": ["footage", "comp", "graphics"],
+  "looks": "The frame snaps in on one thing and stays there.",
+  "use": "For comedy, for a discovery, for a detail nobody saw; on a sharp sound.",
+  "avoid": "Without something worth seeing at the end of it: an unmotivated one is the cheapest trick there is.",
+  "words": ["crash zoom", "quick zoom", "whip zoom", "reveal"],
+  "params": {
+    "amount": {
+      "type": "number",
+      "about": "how much closer it gets, as a ratio",
+      "default": 1.6,
+      "min": 1.01,
+      "max": 6,
+      "origin": "by eye"
+    },
+    "length": {"type": "span", "about": "how long it takes", "default": "0.17s", "origin": "by eye"},
+    "focus": {
+      "type": "pair",
+      "about": "the point of the frame it goes to and puts in the middle, fractions across and down",
+      "default": [0.5, 0.5],
+      "origin": "by eye"
+    },
+    "shutter": {
+      "type": "number",
+      "about": "the blur of the move, as a shutter in degrees; 0 for none",
+      "default": 270.0,
+      "min": 0,
+      "max": 720,
+      "origin": "by eye"
+    }
+  },
+  "let": {
+    "x": "{=placed(layer)[0]}",
+    "y": "{=placed(layer)[1]}",
+    "keep_x": "{=max(0.5 - (amount - 1) / 2, min(0.5 + (amount - 1) / 2, x + (0.5 - focus[0]) * amount))}",
+    "keep_y": "{=max(0.5 - (amount - 1) / 2, min(0.5 + (amount - 1) / 2, y + (0.5 - focus[1]) * amount))}"
+  },
+  "steps": [
+    {"op": "key", "layer": "{=layer}", "prop": "scale", "at": "{=at}", "value": "{=scaled(layer, 1)}"},
+    {
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "scale",
+      "at": "{=pos(at, length)}",
+      "value": "{=scaled(layer, amount)}",
+      "ease": "out"
+    },
+    {"op": "key", "layer": "{=layer}", "prop": "position", "at": "{=at}", "value": ["{=x}", "{=y}"]},
+    {
+      "op": "key",
+      "layer": "{=layer}",
+      "prop": "position",
+      "at": "{=pos(at, length)}",
+      "value": ["{=keep_x}", "{=keep_y}"],
+      "ease": "out"
+    },
+    {"if": "{=shutter > 0}", "op": "set", "layer": "{=layer}", "prop": "shutter", "value": "{=shutter}"}
+  ],
+  "check": [
+    "lungecuta sheet {=comp} --every f:1 --from {=pos(at, 'f:-1')} --to {=pos(at, plus('f:2', length))}",
+    "lungecuta still {=comp} --at {=pos(at, length)}"
+  ],
+  "fails": [
+    "It stops beside the thing: the frame cannot go past the clip's edge; a larger amount reaches further.",
+    "It is soft at the end: the clip has no more pixels there; start from a larger clip."
+  ],
+  "sources": [
+    {
+      "name": "snap-zoom",
+      "url": "https://www.premiumbeat.com/blog/snap-zoom-in-video-editing/",
+      "says": "a snap zoom made in post on a single detail, for emphasis or comedy"
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "id": "kinetic-title",
+  "name": "Moving title",
+  "family": "type",
+  "on": "comp",
+  "looks": "Words arrive one after another in time with the music, each with the same move, and stand.",
+  "use": "For a title, a name, a line that carries the moment; one word a beat, on the instruments you hear.",
+  "avoid": "For anything longer than about seven words, and on top of a face.",
+  "words": ["big title", "headline", "typography", "text animation", "kinetic type", "motion graphics", "word by word", "lyrics", "titles"],
+  "params": {
+    "text": {"type": "text", "about": "the words; a line break is \\n"},
+    "css": {
+      "type": "text",
+      "about": "the look of the type, as CSS over the page's own: #words is the block, .line a line, .piece a piece",
+      "default": "",
+      "origin": "by eye"
+    },
+    "by": {
+      "type": "choice",
+      "about": "what comes in one after another",
+      "choices": ["word", "letter", "line"],
+      "default": "word"
+    },
+    "every": {
+      "type": "span",
+      "about": "the time from one piece to the next: a beat, and for letters a ripple",
+      "default": "{='0.05s' if by == 'letter' else 'b:1' if on_grid else '0.4s'}",
+      "origin": "by eye"
+    },
+    "length": {
+      "type": "span",
+      "about": "how long the title is there; when absent, till four beats (or a second and a half) after the last piece is in, eight beats (or four seconds) at least, and no longer than the comp",
+      "optional": true
+    },
+    "motion": {
+      "type": "choice",
+      "about": "rise comes up from behind a line, slam lands from large, drop falls, blur comes into focus, fade appears, type is simply there",
+      "choices": ["rise", "slam", "drop", "blur", "fade", "type"],
+      "default": "rise"
+    },
+    "enter": {
+      "type": "span",
+      "about": "how long each piece takes to come in",
+      "default": "0.35s",
+      "origin": "by eye"
+    },
+    "leave": {
+      "type": "span",
+      "about": "how long all take to go at the end; 0s cuts them off",
+      "default": "0.2s",
+      "origin": "by eye"
+    },
+    "fit": {
+      "type": "pair",
+      "about": "how much of the frame the words fill at most, as [width, height]",
+      "default": [0.8, 0.45],
+      "origin": "by eye"
+    },
+    "place": {
+      "type": "pair",
+      "about": "how far the words are moved from the middle, fractions of the frame across and down",
+      "default": [0, 0],
+      "origin": "by eye"
+    }
+  },
+  "let": {
+    "come": "{=(pieces(text, by) - 1) * in_frames(every) + in_frames(enter)}",
+    "stands": "{=beats(max(8, ceil(come / rate / beat) + 4)) if beat != None else seconds(max(4, come / rate + 1.5))}",
+    "over": "{=pos(at, length) if length != None else pos(at, stands) if fits(at, stands) else comp_end}"
+  },
+  "must": [
+    {
+      "that": "{=frame(over) - frame(at) >= come}",
+      "says": "the words ({=pieces(text, by)} by {=by}, one every {=every}) take {=seconds(come / rate)} to come in, and the title is there for {=seconds((frame(over) - frame(at)) / rate)}: a longer length, a shorter every, or fewer of them"
+    }
+  ],
+  "pages": ["words.html"],
+  "steps": [
+    {
+      "op": "graphic",
+      "page": "graphics/words.html",
+      "at": "{=at}",
+      "to": "{=over}",
+      "as": "words",
+      "params": {
+        "text": "{=text}",
+        "by": "{=by}",
+        "motion": "{=motion}",
+        "times": [0, "{=in_frames(every) / rate}"],
+        "enter": "{=in_frames(enter) / rate}",
+        "leave": "{=in_frames(leave) / rate}",
+        "length": "{=(frame(over) - frame(at)) / rate}",
+        "fit": "{=fit}",
+        "css": "{=css}"
+      }
+    },
+    {
+      "if": "{=place != [0, 0]}",
+      "op": "set",
+      "layer": "$words",
+      "prop": "position",
+      "value": ["{=0.5 + place[0]}", "{=0.5 + place[1]}"]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:4 --from {=at} --to {=over}", "lungecuta lint {=comp}"],
+  "fails": [
+    "It cannot be read against the picture: give the type a shadow or a box in css, or darken the shot under it.",
+    "The last word is gone as soon as it lands: make length longer; a viewer needs about a third of a second a word."
+  ]
+}

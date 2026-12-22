@@ -1,0 +1,39 @@
+{
+  "id": "reverse",
+  "name": "Reverse",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "The shot runs backwards: smoke goes home, water climbs, the thrown thing returns to the hand.",
+  "use": "For wonder or undoing; for the breath in before a hit, when the shot is drawn back and then let go.",
+  "avoid": "Where it would only be noticed as wrong: people walking or talking.",
+  "words": ["backwards", "rewind", "undo", "tenet"],
+  "params": {
+    "speed": {
+      "type": "number",
+      "about": "how fast it runs back, 1 as shot",
+      "default": 1.0,
+      "min": 0.05,
+      "max": 20,
+      "origin": "by eye"
+    },
+    "to": {"type": "position", "about": "where it ends; the end of the shot when absent", "optional": true}
+  },
+  "let": {
+    "over": "{=to if to != None else until(layer)}",
+    "n": "{=frame(over) - frame(at)}",
+    "step": "{=speed * source_rate(layer) / rate}",
+    "low": "{=shows(layer, frame(at)) + middle(layer)}"
+  },
+  "must": [{"that": "{=n > 1}", "says": "{=at} to {=over} is one frame: there is nothing to run backwards"}],
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "back"},
+    {"op": "remap", "layer": "$back"},
+    {"op": "key", "layer": "$back", "prop": "remap", "at": "{=at}", "value": "{=seconds((low + (n - 1 + late(at)) * step) / source_rate(layer))}"},
+    {"op": "key", "layer": "$back", "prop": "remap", "at": "{=over}", "value": "{=seconds(max(0, low - (1 - late(over)) * step) / source_rate(layer))}"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:6 --from {=at} --to {=over}"],
+  "fails": [
+    "It is refused for want of source: it plays the footage after --at, backwards; there must be that much of it."
+  ]
+}

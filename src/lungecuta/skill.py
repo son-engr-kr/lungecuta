@@ -18,7 +18,7 @@ PLACES = {"Claude Code": Path(".claude/skills/lungecuta"), "Codex": Path(".agent
 SKILL = """\
 ---
 name: lungecuta
-description: Edit a short, music-driven video with lungecuta, the video editor installed on this machine. Starts a project from the person's footage and a song, cuts it on the beat, grades camera log, opens the editor in the browser, renders and checks the video. Use when the person wants to edit or make a video, a reel or a music video, or mentions lungecuta. Inside a lungecuta project, the project's AGENTS.md is the full guide.
+description: Edit a short, music-driven video with lungecuta, the video editor installed on this machine. Starts a project from the person's footage and a song, cuts it on the beat, puts on editing techniques (speed ramps, whip pans, match cuts, text behind a person), learns from videos the person likes, grades camera log, opens the editor in the browser, renders and checks the video. Use when the person wants to edit or make a video, a reel or a music video, or mentions lungecuta. Inside a lungecuta project, the project's AGENTS.md is the full guide.
 ---
 
 <!-- Written by lungecuta setup, which replaces it when lungecuta is updated. -->
@@ -37,7 +37,7 @@ to a folder (Documents, Desktop, an external drive): they click Allow.
 
 Run `lungecuta doctor`. For each check that fails, run its `fix` (`lungecuta setup`
 downloads the pinned ffmpeg, a headless Chromium for titles, Gyroflow for stabilizing and
-the beat model, once),
+the models that find beats and cuts, once),
 then run doctor again. lungecuta runs on macOS on Apple Silicon only; if the platform
 check fails, tell the person and stop.
 
@@ -51,7 +51,9 @@ there is none yet, so make one. Ask the person, in one message:
 - which folder holds the footage (it is read where it is, never copied or moved);
 - which song file;
 - whether the video is landscape (16:9) or vertical (9:16, for a reel or a short), and
-  about how long.
+  about how long;
+- what it should feel like, and whether there is a video they like (a file of it, if they
+  have one).
 
 Then, with PROJECT as `~/Movies/NAME.lungecuta` unless the person wants it elsewhere:
 
@@ -85,6 +87,13 @@ lungecuta new-comp main --size 1920x1080 --rate RATE --end b:BEATS --music song 
 
 `1080x1920` for vertical. BEATS is the length in beats: `status` gives the song's tempo,
 so 30 s at 120 BPM is `b:60`.
+
+Then learn what the person wants before the first cut. `lungecuta taste --project PROJECT` is
+what they have said of earlier videos, and `lungecuta taste --add "what they said" --project
+PROJECT` keeps what they say now. `lungecuta study VIDEO --project PROJECT` takes a video they
+like apart. `lungecuta craft start --project PROJECT` is where to begin an edit, and `lungecuta
+techniques --project PROJECT` lists the moves there are. The project's guide says how these
+work together.
 
 ## 3. Moving into the project
 

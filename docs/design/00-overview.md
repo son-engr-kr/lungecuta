@@ -110,4 +110,5 @@ The UI follows Resolve's page split, with the After Effects model living on the 
 | [08-deliver.md](08-deliver.md) | codecs, bit depth, tags, presets |
 | [09-agent-interface.md](09-agent-interface.md) | CLI, the agent's eyes, validation, sandboxing |
 | [10-roadmap.md](10-roadmap.md) | milestones and the criteria for stopping |
+| [11-craft.md](11-craft.md) | techniques as data, craft notes, the person's taste, and measuring an edit |
 | [decisions.md](decisions.md) | decision log with evidence |

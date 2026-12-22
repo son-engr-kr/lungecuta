@@ -1,0 +1,29 @@
+{
+  "id": "dissolve",
+  "name": "Dissolve",
+  "family": "transition",
+  "on": "cut",
+  "takes": ["footage"],
+  "looks": "One shot melts into the next; for a moment both are there.",
+  "use": "When time passes or a thought carries over: the same place later, a face and what it remembers. Slow music, long shots.",
+  "avoid": "To repair a cut that does not work (it still does not, for longer), and in fast music.",
+  "needs": ["footage past the cut on both sides, half the length each"],
+  "words": ["cross dissolve", "crossfade", "melt", "fade between"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long both are there, the cut in the middle",
+      "default": "1s",
+      "origin": "by eye"
+    }
+  },
+  "steps": [{"op": "transition", "kind": "dissolve", "layers": ["{=before}", "{=after}"], "length": "{=length}"}],
+  "check": [
+    "lungecuta sheet {=comp} --every f:4 --from {=pos(at, part(length, -0.6))} --to {=pos(at, part(length, 0.6))}"
+  ],
+  "fails": [
+    "It is refused for want of source: slip the shots inwards first, so that each has half the length to spare.",
+    "Another technique is refused on this cut afterwards: with a dissolve on it both shots are on screen. Put the dissolve on last.",
+    "Something bright turns green or pink halfway: a clip imported as `display` has its highlights brought back through the output view, and they do not fade evenly. Cut straight there, or cover the cut with `flash`."
+  ]
+}

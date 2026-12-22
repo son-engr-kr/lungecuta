@@ -1,0 +1,68 @@
+{
+  "id": "boomerang",
+  "name": "Boomerang",
+  "family": "time",
+  "on": "shot",
+  "takes": ["footage"],
+  "looks": "A short movement runs forwards and back and forwards again, for as long as you like.",
+  "use": "On one small gesture with a clear path: a clink of glasses, a jump, a hair flip; light, playful, social.",
+  "avoid": "On anything that cannot run backwards without a laugh you do not want: walking, pouring, talking.",
+  "needs": ["the gesture begins at --at"],
+  "words": ["back and forth", "loop", "reverse", "ping pong", "instagram"],
+  "params": {
+    "turn": {
+      "type": "span",
+      "about": "how long one way takes",
+      "default": "{='b:1' if on_grid else '0.5s'}",
+      "origin": "by eye"
+    },
+    "times": {
+      "type": "integer",
+      "about": "how many times it goes there and back",
+      "default": 2,
+      "min": 1,
+      "max": 32,
+      "origin": "by eye"
+    },
+    "speed": {
+      "type": "number",
+      "about": "how fast it runs, 1 as shot",
+      "default": 1.5,
+      "min": 0.1,
+      "max": 10,
+      "origin": "by eye"
+    },
+    "soft": {"type": "flag", "about": "whether it slows at each end", "default": false}
+  },
+  "let": {
+    "over": "{=pos(at, part(turn, 2 * times))}",
+    "turned": "{=pos(at, turn)}",
+    "step": "{=speed * source_rate(layer) / rate}",
+    "low": "{=shows(layer, frame(at)) + middle(layer)}",
+    "first_key": "{=max(0, low - late(at) * step)}",
+    "top": "{=low + (frame(turned) - late(turned) - frame(at)) * step}"
+  },
+  "steps": [
+    {"op": "isolate", "layer": "{=layer}", "from": "{=at}", "to": "{=over}", "as": "loop"},
+    {"op": "remap", "layer": "$loop"},
+    {
+      "repeat": "k",
+      "times": "{=2 * times + 1}",
+      "items": [
+        {
+          "op": "key",
+          "layer": "$loop",
+          "prop": "remap",
+          "at": "{=pos(at, part(turn, k)) if k else at}",
+          "value": "{=seconds((top if k % 2 else low if k else first_key) / source_rate(layer))}",
+          "ease": "{='in_out' if soft else None}"
+        }
+      ]
+    }
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:3 --from {=at} --to {=pos(at, part(turn, 2))}"],
+  "fails": [
+    "It jerks at the ends: set soft.",
+    "It is refused for want of source: the gesture runs past the clip's end; start earlier or lower speed."
+  ]
+}

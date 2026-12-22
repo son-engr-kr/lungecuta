@@ -1,0 +1,78 @@
+{
+  "id": "light-leak",
+  "name": "Light leak",
+  "family": "transition",
+  "on": "cut",
+  "looks": "Warm light washes across the frame, strongest on the cut, as if the camera's back had been opened, and the next shot comes out of it.",
+  "use": "For memory, summer, love and nostalgia; to soften a cut between two times or places in a gentle passage.",
+  "avoid": "On hard, fast music, and over footage that is already bright and warm (it only turns it white).",
+  "words": ["film burn", "flare", "warm", "nostalgia", "overlay", "dreamy"],
+  "params": {
+    "length": {
+      "type": "span",
+      "about": "how long the light is there, the cut in its middle",
+      "default": "0.8s",
+      "origin": "by eye"
+    },
+    "strength": {
+      "type": "number",
+      "about": "how strong the light is, 0 to 1",
+      "default": 0.7,
+      "min": 0,
+      "max": 1,
+      "origin": "by eye"
+    },
+    "colours": {
+      "type": "list",
+      "about": "the light's colours, as CSS writes them",
+      "default": ["#ff7a2a", "#ffb35c", "#ff3d3d"],
+      "origin": "by eye"
+    },
+    "drift": {
+      "type": "number",
+      "about": "how far the light travels, in widths of the frame",
+      "default": 0.5,
+      "min": 0,
+      "max": 3,
+      "origin": "by eye"
+    },
+    "seed": {"type": "integer", "about": "another number is another leak", "default": 1, "origin": "by eye"}
+  },
+  "let": {
+    "from_here": "{=pos(at, part(length, -0.5))}",
+    "to_here": "{=pos(at, part(length, 0.5))}",
+    "total": "{=(frame(to_here) - frame(from_here)) / rate}"
+  },
+  "pages": ["light-leak.html"],
+  "steps": [
+    {
+      "op": "graphic",
+      "page": "graphics/light-leak.html",
+      "at": "{=from_here}",
+      "to": "{=to_here}",
+      "as": "leak",
+      "params": {
+        "length": "{=total}",
+        "peak": "{=(frame(at) - frame(from_here)) / rate}",
+        "strength": "{=strength}",
+        "colours": "{=colours}",
+        "drift": "{=drift}",
+        "seed": "{=seed}"
+      }
+    },
+    {"op": "set", "layer": "$leak", "prop": "blend", "value": "add"}
+  ],
+  "check": ["lungecuta sheet {=comp} --every f:3 --from {=from_here} --to {=to_here}"],
+  "fails": [
+    "It hides the end of the shot: lower strength, or shorten length.",
+    "It looks like a filter laid on: match its colours to the light in the two shots.",
+    "The person sees no light in the editor: it does not draw a page laid on as light; show them a still or a draft render."
+  ],
+  "sources": [
+    {
+      "name": "nofilmschool-leaks",
+      "url": "https://nofilmschool.com/2016/03/3-ways-illuminate-your-film-using-light-leaks-premiumbeat",
+      "says": "light leaks laid over a cut with an adding blend and dissolves of 3 to 4 frames"
+    }
+  ]
+}
