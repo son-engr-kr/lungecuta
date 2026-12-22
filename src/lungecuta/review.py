@@ -453,8 +453,9 @@ def _words(r: Reviewed) -> list[dict[str, Any]]:
         *_signal("small_type", "too small to read on a phone", "type", small, lambda p: -p["height"]),
         *_signal("outside_safe_area", where, "type", outside, lambda p: max(p["over"].values())),
         *_signal("words_on_a_face", "words lie over somebody's face", "type", on_face, lambda p: p["covers"]),
-        *_signal("hidden_letters", "what stands in front hides two thirds of a letter or more nearly all the while (_): move the word, make it "
-                 "larger, or take one that reads without them", "type", lost, lambda p: p["hidden"] / p["of"]),
+        *_signal("hidden_letters", "what stands in front hides two thirds of a letter or more nearly all the while (`reads` has _ "
+                 "for it): move the word, make it larger, or take one that reads without them", "type", lost,
+                 lambda p: p["hidden"] / p["of"]),
     ]
 
 

@@ -67,7 +67,8 @@ def _finds(word: str, among: set[str]) -> bool:
 def listing(words: tuple[str, ...], family: str | None, project: Path | None) -> dict[str, Any]:
     """All the techniques, by family; or those that `words` find, the likeliest first. A word
     counts for more the fewer cards have it (everything is on a cut or a beat), and twice in a
-    card's name or its other names; what comes to under half of the likeliest is left out."""
+    card's name or its other names; what comes to under half of the likeliest is left out.
+    Words that find none say so, since the cards are in English and the person may not be."""
     asked = _words(*words) - LITTLE
     assert asked or not words, f"{' '.join(words)!r}: words to look for, such as what the viewer sees"
     cards = {name: card(name, project) for name in files(FOLDER, "*.json", project)}
@@ -82,8 +83,12 @@ def listing(words: tuple[str, ...], family: str | None, project: Path | None) ->
     out = [one for name, (one, _, _) in cards.items()
            if (family is None or one.family == family) and (not asked or (counts[name] > 0 and counts[name] >= least))]
     out.sort(key=lambda one: (-counts[one.id], one.family, one.id))
-    return {"techniques": [{"technique": one.id, "name": one.name, "family": one.family, "on": one.on, "looks": one.looks}
-                           | ({} if cards[one.id][1] == "lungecuta" else {"from": cards[one.id][1]}) for one in out]}
+    found = [{"technique": one.id, "name": one.name, "family": one.family, "on": one.on, "looks": one.looks}
+             | ({} if cards[one.id][1] == "lungecuta" else {"from": cards[one.id][1]}) for one in out]
+    if found:
+        return {"techniques": found}
+    return {"techniques": [], "note": f"nothing is found by {' '.join(words)!r}: lungecuta's techniques are described in "
+                                      "English, so say in English what the viewer sees, or give no words to list them all"}
 
 
 def shown(name: str, project: Path | None) -> dict[str, Any]:

@@ -173,6 +173,16 @@ def test_techniques_are_found_by_what_people_call_them(stage):
     assert names("--family", "sound") == ["riser-into-hit", "silence-before-the-drop", "sounds-on-cuts"]
 
 
+def test_words_that_find_nothing_say_to_ask_in_english_and_a_card_may_have_its_own_language(stage):
+    found = run(stage, "techniques", "글자를", "사람", "뒤에")
+    assert found["techniques"] == [] and "'글자를 사람 뒤에'" in found["note"] and "in English" in found["note"]
+    assert "note" not in run(stage, "techniques", "behind")
+    mine = json.loads((BUILT_IN / "techniques" / "text-behind-person.json").read_text())
+    (stage / "techniques").mkdir()
+    (stage / "techniques" / "text-behind-person.json").write_text(json.dumps(mine | {"words": ["글자", "사람 뒤"]}))
+    assert [one["technique"] for one in run(stage, "techniques", "글자를", "사람", "뒤에")["techniques"]] == ["text-behind-person"]
+
+
 def test_a_batch_takes_techniques_among_its_steps(stage):
     steps = [{"op": "technique", "name": "whip", "at": "b:4"}, {"op": "technique", "name": "flash", "at": "b:4"},
              {"op": "technique", "name": "slow-push", "layer": "three"}]

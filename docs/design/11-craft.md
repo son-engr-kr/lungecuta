@@ -40,7 +40,9 @@ landed, how it `fails` and what to do then, and its `sources`.
 
 `lungecuta techniques WORDS` finds one by how somebody would describe it. A word counts for
 more the fewer cards have it, and twice in a card's name or its other names; the likeliest come
-first, and what comes to under half of the likeliest is left out (*proposed*).
+first, and what comes to under half of the likeliest is left out (*proposed*). lungecuta's cards
+are in English, so a search that finds nothing says to ask in English; a card of the person's own
+may have `words` in their language, and in Korean a word is found with its particles on.
 
 - **It is made of operations.** A card's `steps` are `lungecuta op` operations, run as one
   batch: all of them or none, one entry in the journal, one undo. A card can do nothing an

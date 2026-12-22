@@ -88,7 +88,7 @@ You can run every command and still make something dull. These are for the choos
   faces are and where the eye goes, on both sides of a cut. `lungecuta op hit COMP LAYER
   --moment f:140 --at b:16` puts a moment on a beat.
 - **Techniques.** `lungecuta techniques` lists {techniques} editing moves by what the viewer sees, and
-  finds one by the person's words (`lungecuta techniques text behind`). `lungecuta technique NAME`
+  finds one by the person's words, put in English (`lungecuta techniques text behind`). `lungecuta technique NAME`
   says when it works, when it does not, what it needs and how it fails. `lungecuta op technique
   COMP NAME --at P --params '{{...}}'` puts it on as one edit and prints the commands that check
   it: run them and look. One that cannot work there is refused with what to give instead.
