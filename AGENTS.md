@@ -465,8 +465,13 @@ describes.
   `docs/design/03-project-format.md`, M2's part of styles).
 - Frames between frames made with the dark side of the working space folded about black, each pair's
   in a session of its own, and kept once two makings in a row agree to two steps of a half float on
-  every eighth row, given up after six; three sessions at work at once, and at most 8 moments a call
-  within 256 MiB (*proposed*, `docs/design/06-editing.md`, Frames between frames).
+  every eighth row, given up after six; four comp frames made at once and three sessions at work, fewer
+  where with the one started ahead they would take more than a quarter of the machine's memory; at most
+  8 moments a call within 256 MiB (*proposed*, `docs/design/06-editing.md`, Frames between frames).
+- A render, `verify` and `sheet` making as many comp frames at once as hold a quarter of the machine's
+  memory together, by a measured 14 bytes a pixel of the canvas and 20 a pixel of a layer's own picture,
+  and 20 more once where a matte is found (`src/lungecuta/compose.py`, `at_once`, *proposed*,
+  `docs/design/08-deliver.md`).
 - Held pictures (`step`) with the shutter as degrees of the whole held time; the footage's own
   blur reading at most 4 GiB of frames ahead; added light by coverage, an added page taking its
   place in the stack and not drawn live; a mirrored layer's seam up to a pixel off under a

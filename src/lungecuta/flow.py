@@ -21,6 +21,12 @@ Frames made between two):
 A session starts in 50 ms while another of its size is open and in half a second or more when none
 is, so the next one is always started ahead. The moments of one comp frame between the same two
 source frames are made in one call, which takes little longer than making one.
+
+A session at 3840x2160 takes 1.3 GB, and a comp frame waiting for one holds half as much in pictures.
+So few sessions work at once, fewer where a machine has little memory, and few frames are made at
+once, whatever the number of threads that ask (`ABREAST`, `MAKING`, `SHARE`): the others wait before
+they have read a picture. Made by 15 threads at once, a ramp at that size filled the memory of a 24 GB
+Mac and took twice as long.
 """
 from __future__ import annotations
 
@@ -35,9 +41,13 @@ import numpy as np
 from . import color
 from .apple import look_up, needs, pixel_buffer, pixels
 from .comp import Cut
+from .parallel import MEMORY
 
 MACOS = (15, 4)  # VTFrameRateConversion.h: API_AVAILABLE(macos(15.4))
-ABREAST = 3  # sessions at work at once
+ABREAST = 3  # sessions at work at once, fewer where they would take more than `SHARE`
+MAKING = ABREAST + 1  # comp frames made at once: one more than there are sessions, its pictures ready for the next
+# what the sessions take of the machine's memory at most, the one started ahead among them: a budget, not a measured figure
+SHARE = MEMORY // 4
 TOGETHER = 8  # the most moments made in one call, fewer where their buffers take more than:
 BUFFER_BYTES = 256 << 20  # a memory budget, not a measured figure: four moments at 3840x2160
 TRIES = 5  # how often a frame is made again before it is given up
@@ -159,7 +169,14 @@ def alike(one: np.ndarray, other: np.ndarray) -> bool:
     return bool(np.abs(one - other).max() <= 2 * np.spacing(np.float16(max(1, np.abs(one).max()))))
 
 
-_ROOM = threading.BoundedSemaphore(ABREAST)
+def takes(size: tuple[int, int]) -> int:
+    """The bytes a session takes at one size (`bench/flow_memory.py`)."""
+    return 320_000_000 + 115 * size[0] * size[1]
+
+
+_FRAMES = threading.BoundedSemaphore(MAKING)
+_ROOM = threading.Condition()
+_AT_WORK: list[int] = []  # what each session at work takes, in bytes
 _STARTING = ThreadPoolExecutor(ABREAST, thread_name_prefix="flow")
 _NEXT: dict[tuple[int, int], Future[Session]] = {}  # by size, the session the next frames are made in
 _TAKING = threading.Lock()
@@ -167,13 +184,22 @@ _TAKING = threading.Lock()
 
 @contextmanager
 def _session(size: tuple[int, int]) -> Iterator[Session]:
-    """A session nothing was made in, ended after; the one for the next frames is started meanwhile."""
+    """A session nothing was made in, ended after; the one for the next frames is started meanwhile.
+    It waits for room: one is always let work, and more while they fit with the one started ahead."""
+    own = takes(size)
     with _ROOM:
+        _ROOM.wait_for(lambda: not _AT_WORK or (len(_AT_WORK) < ABREAST and sum(_AT_WORK) + 2 * own <= SHARE))
+        _AT_WORK.append(own)
+    try:
         with _TAKING:
             ready = _NEXT.pop(size, None) or _STARTING.submit(Session, size)
             _NEXT[size] = _STARTING.submit(Session, size)
         with ready.result() as session:
             yield session
+    finally:
+        with _ROOM:
+            _AT_WORK.remove(own)
+            _ROOM.notify_all()
 
 
 def between(before: np.ndarray, after: np.ndarray, phases: list[float], fold: Fold) -> Iterator[np.ndarray]:
@@ -191,19 +217,21 @@ def between(before: np.ndarray, after: np.ndarray, phases: list[float], fold: Fo
 def tweened(cut: Cut, index: int, sources: Iterable[np.ndarray], fold: Fold) -> Iterator[tuple[np.ndarray, float]]:
     """The pictures comp frame `index` averages with their weights, in order, from its source
     frames in the order `cut.samples` names them: a source frame where a moment lands on
-    one, and one made between two elsewhere. Two source frames are held at a time."""
-    named = zip((source for source, _ in cut.samples(index)), sources, strict=True)
-    held: dict[int, np.ndarray] = {}
-    for below, moments in itertools.groupby(cut.tweens(index), key=lambda tween: tween[0]):
-        moments = [(phase, weight) for _, phase, weight in moments]
-        phases = [phase for phase, _ in moments if phase]
-        for source in [source for source in held if source < below]:
-            del held[source]
-        while (below + 1 if phases else below) not in held:
-            source, frame = next(named)
-            if source >= below:
-                held[source] = frame
-        with closing(between(held[below], held.get(below + 1), phases, fold)) as made:
-            for phase, weight in moments:
-                # a copy: the caller mixes in linear light in place, and this frame may be used again
-                yield (next(made) if phase else held[below].copy()), weight
+    one, and one made between two elsewhere. Two source frames are held at a time, and none is read
+    before it is this comp frame's turn (`MAKING`)."""
+    with _FRAMES:
+        named = zip((source for source, _ in cut.samples(index)), sources, strict=True)
+        held: dict[int, np.ndarray] = {}
+        for below, moments in itertools.groupby(cut.tweens(index), key=lambda tween: tween[0]):
+            moments = [(phase, weight) for _, phase, weight in moments]
+            phases = [phase for phase, _ in moments if phase]
+            for source in [source for source in held if source < below]:
+                del held[source]
+            while (below + 1 if phases else below) not in held:
+                source, frame = next(named)
+                if source >= below:
+                    held[source] = frame
+            with closing(between(held[below], held.get(below + 1), phases, fold)) as made:
+                for phase, weight in moments:
+                    # a copy: the caller mixes in linear light in place, and this frame may be used again
+                    yield (next(made) if phase else held[below].copy()), weight

@@ -231,7 +231,8 @@ def _sample(project: Project, resolved, file: Path, video: dict, preset, across:
     jobs = ((run, {index: captured(resolved, index, pages) for index in run}) for run in _runs(sorted(across)))
     totals = {"sum": np.zeros(3), "squares": np.zeros(3), "pixels": 0}
     cuts, alpha_error = [], None
-    for part, run_cuts, run_alpha in in_order(measured, jobs, workers=compose.FRAMES_AT_ONCE, ahead=compose.FRAMES_AT_ONCE):
+    workers = compose.at_once(project, resolved, across, compose.FRAMES_AT_ONCE)
+    for part, run_cuts, run_alpha in in_order(measured, jobs, workers=workers, ahead=workers):
         totals = {key: totals[key] + part[key] for key in totals}
         cuts += run_cuts
         if run_alpha is not None:

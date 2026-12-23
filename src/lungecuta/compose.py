@@ -10,7 +10,7 @@ source time (D12, *proposed*).
 from __future__ import annotations
 
 import math
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import NamedTuple
@@ -22,7 +22,7 @@ from .comp import Cut, Nest, Overlay, Placement, Resolved
 from .decode import frame_rgb, raw_span, read_raw
 from .geometry import mask_alpha, oriented, place, place_mean
 from .media import Project
-from .parallel import in_order
+from .parallel import MEMORY, in_order
 from .ticks import ticks_per_frame
 
 IDENTITY = ((0.5, 0.5), (1.0, 1.0), 1.0, (0.5, 0.5), 0.0)  # position, scale, opacity, anchor, rotation
@@ -110,11 +110,14 @@ def shown(project: Project, cut: Cut, index: int, sources: Iterable[tuple[np.nda
     with their weights (`cut.samples`): blended, or with flow the frames made between them,
     rotated as the file says, the mattes it needs found, and through the layer's grade.
     Renders, checks and the preview all come through here."""
-    if cut.retime == "flow":
-        sources = flow.tweened(cut, index, (frame for frame, _ in sources), flow.Fold(*_linear(project), threads))
+    with ExitStack() as stack:
+        if cut.retime == "flow":  # closed whatever happens: it holds one of the few places flow has
+            sources = stack.enter_context(_closing(flow.tweened(
+                cut, index, (frame for frame, _ in sources), flow.Fold(*_linear(project), threads))))
+        mixed = blended(project, sources, threads)
     # oriented first, so a grade's windows sit in the frame as shown (the operations are
     # per pixel and do not care)
-    frame = np.ascontiguousarray(oriented(blended(project, sources, threads), cut.record.probe.video.rotation))
+    frame = np.ascontiguousarray(oriented(mixed, cut.record.probe.video.rotation))
     found = mattes.found(project, mattes.shapes(project, cut.layer), frame, threads)
     return Picture(grade.apply(project, cut.layer.grade, frame, threads, found), found)
 
@@ -536,6 +539,46 @@ def _closing(generator: Iterator):
         generator.close()
 
 
+# What each layer on screen adds to a comp frame in the making, in bytes: so many for every pixel of the
+# canvas it is placed on, and so many for every pixel of its own picture (bench/render_memory.py).
+CANVAS_BYTES, OWN_BYTES = 14, 20
+# What finding a matte takes for every pixel of the picture it is found in: once a frame, whose layers are
+# made one after another.
+MATTE_BYTES = 20
+# What the comp frames in the making take together, at most: a memory budget, not a measured figure.
+FRAMES_BYTES = MEMORY // 4
+
+
+def holding(project: Project, resolved: Resolved) -> Callable[[int], int]:
+    """About how many bytes a comp frame takes while it is made, by its index."""
+    canvas = math.prod(resolved.comp.size)
+
+    def takes(size: tuple[int, int], layer=None) -> tuple[int, int]:
+        """What a layer adds, and what the matte found in it takes meanwhile."""
+        own = math.prod(size)
+        matted = layer is not None and mattes.shapes(project, layer)
+        return CANVAS_BYTES * canvas + OWN_BYTES * own, MATTE_BYTES * own if matted else 0
+
+    layers = [(cut, *takes(cut.record.probe.video.size, cut.layer)) for cut in resolved.cuts]
+    layers += [(nest, *takes(nest.resolved.comp.size, nest.layer)) for nest in resolved.nests]
+    layers += [(overlay, *takes(resolved.comp.size)) for overlay in resolved.overlays]
+    inside = [(nest, holding(project, nest.resolved)) for nest in resolved.nests]
+
+    def frame(index: int) -> int:
+        shown = [(own, matte) for layer, own, matte in layers if layer.first <= index < layer.end]
+        return (sum(own for own, _ in shown) + max((matte for _, matte in shown), default=0)
+                + sum(within(nest.frame(index)) for nest, within in inside if nest.first <= index < nest.end))
+
+    return frame
+
+
+def at_once(project: Project, resolved: Resolved, indices: Iterable[int], most: int) -> int:
+    """How many of comp frames `indices` are made at a time: `most`, fewer when the heaviest
+    would take more than FRAMES_BYTES together, and one at least."""
+    heaviest = max(map(holding(project, resolved), indices), default=0)
+    return max(1, min(most, FRAMES_BYTES // max(heaviest, 1)))
+
+
 # Comp frames sampled at once by `frames_at` and `lungecuta verify`: each mostly waits on ffmpeg
 # seeking into the originals (bench/verify_cost.py, bench/RESULTS.md).
 FRAMES_AT_ONCE = 4
@@ -543,12 +586,15 @@ FRAMES_AT_ONCE = 4
 
 def frames_at(project: Project, resolved: Resolved, indices: Iterable[int], pages: dict, *,
               threads: int | None = None, alpha: bool = False) -> Iterator[np.ndarray]:
-    """Comp frames `indices`, in order, as `frame_at` makes them, FRAMES_AT_ONCE at a time.
-    `pages` hold the graphics captures of every one of them (`overlay_pages`)."""
+    """Comp frames `indices`, in order, as `frame_at` makes them, FRAMES_AT_ONCE at a time or
+    as many as fit (`at_once`). `pages` hold the graphics captures of every one of them (`overlay_pages`)."""
+    indices = list(indices)
+    workers = at_once(project, resolved, indices, FRAMES_AT_ONCE)
+
     def made(index: int) -> np.ndarray:
         return finished(project, resolved, index, pages, threads, alpha)
 
-    return in_order(made, ((index,) for index in indices), workers=FRAMES_AT_ONCE, ahead=FRAMES_AT_ONCE)
+    return in_order(made, ((index,) for index in indices), workers=workers, ahead=workers)
 
 
 def finished(project: Project, resolved: Resolved, index: int, pages: dict, threads: int | None = None,

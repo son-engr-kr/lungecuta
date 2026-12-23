@@ -2,6 +2,9 @@
 own blur over the shutter, and frames made between two by flow."""
 import itertools
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from fractions import Fraction
 
@@ -10,7 +13,7 @@ import pytest
 from click.testing import CliRunner
 
 from clips import comp_json, put_comp
-from lungecuta import color, flow, ops
+from lungecuta import color, compose as composing, flow, ops
 from lungecuta.apple import pixels
 from lungecuta.cli import main
 from lungecuta.comp import load_comp, resolve
@@ -299,6 +302,93 @@ def test_a_frame_made_otherwise_every_time_is_refused(monkeypatch):
     ramp = np.linspace(0.1, 0.6, 256, dtype=np.float32)[None, :, None].repeat(144, 0).repeat(3, 2)
     with pytest.raises(AssertionError, match="otherwise each of 6 times"):
         list(flow.between(ramp, ramp, [0.5], FOLD))
+
+
+def test_few_frames_are_made_at_once_and_the_others_wait_with_nothing_read(cut_project, monkeypatch):
+    """A render asks from as many threads as there are cores, and at 3840x2160 a frame that waits for a
+    session with its pictures in hand holds half a gigabyte."""
+    _, _, cut = cut_with(cut_project, time={"speed": 0.5}, retime="flow")
+    reading, go_on = [], threading.Event()
+
+    def between(before, after, phases, fold):
+        assert go_on.wait(30)
+        yield from [before] * len(phases)
+
+    def sources(index):
+        for _ in cut.samples(index):
+            reading.append(index)
+            yield np.zeros((2, 2, 3), np.float32)
+
+    monkeypatch.setattr(flow, "between", between)
+    odd = range(1, 16, 2)  # at half the speed every other frame is made between two
+    with ThreadPoolExecutor(len(odd)) as pool:
+        made = [pool.submit(lambda index: list(flow.tweened(cut, index, sources(index), FOLD)), index) for index in odd]
+        until = time.monotonic() + 30
+        while len(set(reading)) < flow.MAKING and time.monotonic() < until:
+            time.sleep(0.01)
+        time.sleep(0.2)
+        waiting = len(set(reading))
+        go_on.set()
+        assert waiting == flow.MAKING and all(len(frames.result()) == 1 for frames in made)
+
+
+@pytest.mark.parametrize("room, at_once", [(0, 1), (3, 2), (4, 3), (100, 3)])
+def test_as_many_sessions_work_at_once_as_the_memory_has_room_for(monkeypatch, room, at_once):
+    """`room` is how many sessions fit in the share of the memory, the one started ahead among them."""
+    size, most, working, count = (640, 360), [], [], threading.Lock()
+
+    class Made:
+        def __init__(self, size):
+            pass
+
+        def __enter__(self):
+            with count:
+                working.append(self)
+                most.append(len(working))
+            return self
+
+        def __exit__(self, *_):
+            with count:
+                working.remove(self)
+
+    monkeypatch.setattr(flow, "Session", Made)
+    monkeypatch.setattr(flow, "_NEXT", {})
+    monkeypatch.setattr(flow, "SHARE", room * flow.takes(size))
+
+    def use(_):
+        with flow._session(size):
+            time.sleep(0.02)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(use, range(24)))
+    assert max(most) == at_once and not working and not flow._AT_WORK
+
+
+def test_a_frame_that_fails_gives_its_place_back(cut_project, monkeypatch):
+    """One that kept it would leave the others waiting for ever, and a render hanging in place of its error."""
+    project, _, cut = cut_with(cut_project, time={"speed": 0.5}, retime="flow")
+    whole, failed, made = composing.blended, [], []
+    monkeypatch.setattr(flow, "_FRAMES", threading.BoundedSemaphore(flow.MAKING))
+    monkeypatch.setattr(flow, "_AT_WORK", [])
+
+    def broken(project, frames, threads=None):
+        next(iter(frames))
+        raise RuntimeError("no room for the sum")
+
+    def one_after_another():
+        monkeypatch.setattr(composing, "blended", broken)
+        for _ in range(flow.MAKING + 1):
+            try:
+                layer_frame(project, cut, 5)
+            except RuntimeError as error:
+                failed.append(error)  # with everything it was holding, as a render's futures keep it
+        monkeypatch.setattr(composing, "blended", whole)
+        made.append(layer_frame(project, cut, 5))
+
+    thread = threading.Thread(target=one_after_another, daemon=True)  # which may never end, and must not keep the tests
+    thread.start()
+    thread.join(120)
+    assert len(failed) == flow.MAKING + 1 and len(made) == 1
 
 
 def test_an_older_macos_is_told_what_to_use_instead(monkeypatch):

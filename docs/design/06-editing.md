@@ -227,6 +227,13 @@ frames are made 4.7 times as fast as by one session making each once, and plain 
 fast. The editor, which makes one frame at a time, makes 13 a second of plain slow motion at 960x540
 where one session kept made 45: under a comp's 24 the first time it plays, and kept once made.
 
+At 3840x2160 a session takes 1.3 GB and a comp frame in the making half a gigabyte in pictures, more
+than a frame on every core leaves room for. So at most four comp frames are made by flow at once,
+however many a render has at work: the others wait before they have read a picture, and the rest of
+the comp, made without flow, still has every core. Three sessions work at once, fewer where with the one
+started ahead they would take more than a quarter of the machine's memory (*proposed*;
+`bench/flow_memory.py`). At 1920x1080 a render is as fast with four as with one on every core.
+
 ### Held pictures
 
 `step` holds each picture for that many comp frames, as After Effects' posterize time does,

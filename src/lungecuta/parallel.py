@@ -2,12 +2,14 @@
 pipes to ffmpeg release the GIL, so threads run them at once."""
 from __future__ import annotations
 
+import os
 from collections import deque
 from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, TypeVar
 
 T = TypeVar("T")
+MEMORY = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")  # the machine's, in bytes
 
 
 def in_order(function: Callable[..., T], items: Iterable[tuple[Any, ...]], *, workers: int,

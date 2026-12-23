@@ -1169,6 +1169,33 @@ is 5.94 stops over grey read as limited (5.17 as full); its black would be 145.4
 | LRF luma less the MP4's (3x3 means, 8-bit codes), every keyframe | mean -0.056 to -0.010 a keyframe; the 1st, 50th and 99th percentiles at most 1.14 codes apart |
 | the MP4's two audio streams, first three clips | the same sound at lags of 154, 2 and 146 samples, correlation 0.9980, 0.9989 and 0.9989 there |
 
+## What a render holds in memory: `uv run python bench/render_memory.py PROJECT COMP[:WORKERS]...`
+
+2026-12-22, 15 cores and 24 GB. Comps of one second (24 frames) from the S-Log3 sample, 3840x2160, to `web-h264`,
+by how many comp frames are made at once; the count a render now takes by itself is in bold. `said` is what
+`compose.holding` says the heaviest frame takes. Everyday programs were open beside it, so the seconds, of one
+run each, say little: some of these comps took from half to twice as long at another time.
+
+| comp | layers | at once | seconds | most memory | written to swap | said, a frame |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1920x1080, one shot | 1 | 4 | 4.6 | 4.1 GB | 0.1 GB | 0.19 GB |
+| | | **15** | 4.5 | 6.2 | none | |
+| 1920x1080, `text-behind-person` | 3 | 4 | 10.9 | 6.6 | none | 0.63 |
+| | | **10** | 9.7 | 11.6 | none | |
+| | | 15 | 9.0 | 13.0 | none | |
+| 1920x1080, `echo-trail` | 6 | **4** | 28.7 | 8.1 | 4.1 | 1.34 |
+| 3840x2160, one shot | 1 | **15** | 5.3 | 7.4 | none | 0.28 |
+| 3840x2160, `text-behind-person` | 3 | **6** | 14.3 | 10.4 | 0.3 | 1.01 |
+| | | 15 | 32.8 | 12.4 | 7.2 | |
+| 3840x2160, `clones` | 4 | **4** | 50.9 | 9.4 | 2.0 | 1.29 |
+| 3840x2160, `echo-trail` | 6 | **3** | 85.3 | 9.5 | 16.1 | 1.86 |
+| | | 8 | 70.8 | 14.0 | 25.7 | |
+
+Every comp's renders hold the same picture. 3.4 GB and `said` for each frame made at once comes within 2 GB of
+the most memory, but for the two that swapped while making more than their count, which stayed under it. What the
+3.4 GB are was not looked into. Until this was measured a render made a frame on every core whatever was in it: by
+the same sum 31 GB for the last comp.
+
 ## Frames made between two: `uv run python bench/flow_check.py VIDEO NAME@SECONDS...`
 
 2026-12-22. The footage of this section and the three after it is an open film, Tears of Steel
@@ -1296,6 +1323,41 @@ kept).
 Whole renders of a 3 s comp at 1920x1080 from the film, to `web-h264`, before and after: a
 `slow-motion` at 50 % took 4.2 and 4.5 s, a `speed-ramp` with its 8 moments a frame 22.2 and 7.6
 s.
+
+### Frame sizes: `uv run python bench/flow_shapes.py`
+
+2026-12-22. A made picture, not footage: soft blobs that move a fiftieth of its short side a step, two pixels
+at least. The frame between two steps made by flow and by a mix, PSNR in dB against the picture drawn there,
+on the working space's codes.
+
+| size | flow | blend | | size | flow | blend | | size | flow | blend |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 5312x2988 | 63.9 | 51.1 | | 1080x1920 | 63.9 | 51.1 | | 256x144 | 66.4 | 51.1 |
+| 4096x2160 | 62.2 | 51.4 | | 1081x607 | 63.7 | 51.1 | | 128x128 | 61.5 | 48.2 |
+| 2160x3840 | 62.5 | 51.1 | | 607x1080 | 63.8 | 51.1 | | 96x54 | 56.9 | 41.2 |
+| 1920x1080 | 64.1 | 51.1 | | 533x299 | 56.0 | 51.1 | | 48x27 | 44.9 | 31.3 |
+| 333x1001 | 69.5 | 53.8 | | 32x32 | 44.3 | 30.9 | | 16x16 | 32.4 | 22.8 |
+
+Nearer than a mix at every one, upright and odd ones too: no size has to be refused or turned.
+
+### What flow holds in memory: `uv run python bench/flow_memory.py 1600`
+
+2026-12-22, macOS 26.4.1, by macOS's `footprint`. What one more session adds once it has made a frame, beside
+what `flow.takes` says, in MB: 402 (380) at 960x540, 548 (558) at 1920x1080, 1,263 (1,274) at 3840x2160 and
+2,081 (2,145) at 5312x2988. Over 1,600 pairs of source frames, each in a session of its own and eight asked for
+at once, the process at rest went from 481 MB after 200 to 499 after 1,600: sessions leave nothing to speak of.
+
+Until this was measured a render made as many frames by flow as there are cores, each with its pictures in
+memory. A `speed-ramp` of 1 s at 3840x2160 from the S-Log3 sample, to `web-h264` on 15 cores and 24 GB, twice
+each way in turn (the first from the code before, a script not kept):
+
+| comp frames by flow at once | seconds | most memory | written to swap |
+| --- | --- | --- | --- |
+| 15 | 36.6, 46.4 | 16.9, 16.6 GB | 10.1, 12.7 GB |
+| 4, by at most 3 sessions | 22.1, 19.1 | 11.8, 11.8 GB | none |
+
+The four files hold the same picture to the bit. At 1920x1080 (the film's comps) four at once took 7.8 s for a
+ramp and 5.9 for slow motion, where 15 took 8.1 to 9.8 and 6.1 to 6.3, with another program at work beside both.
 
 ## Mattes: `uv run python bench/mattes_check.py VIDEO OUT_DIR NAME@SECONDS...`
 

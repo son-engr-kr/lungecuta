@@ -150,7 +150,8 @@ def patches(file: Path, card_file: Path, frame: int, matrix: str | None, range_:
               help="The file to write; by default cache/lungecuta/render/COMP.PRESET.EXT in the project.")
 @threads_option
 @click.option("--workers", type=click.IntRange(min=1),
-              help="Frames rendered at once (OCIO single-threaded in each); by default the core count.")
+              help="Frames rendered at once (OCIO single-threaded in each); by default the core count, fewer when "
+                   "many large layers would take more than a quarter of the machine's memory.")
 @click.option("--picture-from", type=click.Path(exists=True, dir_okay=False, path_type=Path),
               help="An earlier render of this preset whose picture this one keeps, its video copied and only the "
                    "sound delivered anew; refused unless its manifest shows the same picture (the comp without its "

@@ -22,7 +22,7 @@ import numpy as np
 
 from . import fx, grade, mattes, overlays
 from .comp import Cut, Resolved, load_comp, resolve
-from .compose import captured, compose, overlay_pages, photo_keys, raw_layers
+from .compose import at_once, captured, compose, overlay_pages, photo_keys, raw_layers
 from .decode import Layout
 from .encode import PRESETS, TAGS, Preset, frame_bytes
 from .geometry import area_resize
@@ -326,8 +326,8 @@ def render(project: Project, name: str, preset_name: str, out: Path | None = Non
            threads: int | None = None, workers: int | None = None, picture_from: Path | None = None,
            again: bool = False, height: int | None = None, max_size: str | None = None,
            loudness: float | None = None) -> dict[str, Any]:
-    """Render comp `name` with a delivery preset, `workers` frames at a time (by default
-    the machine's core count); returns what `lungecuta render` prints.
+    """Render comp `name` with a delivery preset, `workers` frames at a time (by default one a
+    core, fewer where memory says so: `at_once`); returns what `lungecuta render` prints.
 
     When only the sound changed, the picture is not rendered again: an earlier render of
     the same preset whose manifest gives the same `picture` (the file at `out`, or
@@ -338,7 +338,6 @@ def render(project: Project, name: str, preset_name: str, out: Path | None = Non
     display-encoded values from the comp's size; `max_size` (such as `10MiB`) keeps the
     file under that size (`_fit`), for a preset encoded by x264; `loudness` masters the
     sound to that integrated loudness in LUFS instead of the preset's (`with_loudness`)."""
-    workers = workers or os.cpu_count() or 1
     assert preset_name in PRESETS, f"unknown preset {preset_name!r} (presets: {', '.join(PRESETS)})"
     assert not (again and picture_from), "--again renders the picture; --picture-from reuses one"
     preset = with_loudness(PRESETS[preset_name], loudness)
@@ -382,6 +381,10 @@ def render(project: Project, name: str, preset_name: str, out: Path | None = Non
     width, height = (output_size(comp_size, height) if draft is None else draft["size"])
     step = 1 if draft is None else draft["step"]
     indices = range(0, resolved.end, step)
+    if workers is None:
+        workers = os.cpu_count() or 1
+        if draft is None:  # a draft's frames are the preview's size, and hold little
+            workers = at_once(project, resolved, indices, workers)
     inputs = ["-f", "rawvideo", "-pix_fmt", preset.pix_fmt, "-s", f"{width}x{height}",
               "-framerate", format_rate(resolved.rate / step), "-i", "-"]
     maps, audio_args = ["-map", "0:v:0"], []

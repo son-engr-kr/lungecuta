@@ -97,6 +97,14 @@ all-intra and joins anywhere; HEVC and H.264 chunks are encoded with closed GOPs
 join is clean. Audio is encoded once, over the whole mix, and muxed onto the joined video,
 because AAC chunks would each carry encoder priming and leave gaps at the joins.
 
+As built, one process makes the frames on threads: as many at once as there are cores, fewer when they
+would take more than a quarter of the machine's memory together (`compose.at_once`, *proposed*). A frame in
+the making keeps every layer on screen until they are composited: about 14 bytes a pixel of the canvas and
+20 a pixel of the layer's own picture for each, and 20 more once a frame for each pixel of the largest
+picture a matte is found in (measured, `bench/render_memory.py`). So on a 24 GB Mac with 15 cores a
+1920x1080 comp of 4K footage is made 15 frames at once, and an echo trail of six 4K layers at 3840x2160
+three at once. `--workers` says otherwise.
+
 ## A change to the sound alone
 
 The manifest's `picture` is a hash of what decides the pixels and none of the sound

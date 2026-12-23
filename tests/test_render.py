@@ -1,17 +1,29 @@
 """Rendering a comp to a delivery file, and checking it (tests/clips.py's `cut_project`)."""
 import dataclasses
 import json
+import math
+import os
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 from click.testing import CliRunner
 
+from lungecuta import compose as composing, render as rendering, verify as verifying
 from lungecuta.cli import main
+from lungecuta.comp import load_comp, resolve
+from lungecuta.compose import at_once, frames_at, holding, overlay_pages
 from lungecuta.decode import Layout, frame_rgb, to_rgb
 from lungecuta.encode import PRESETS, SEMI_PLANAR, decimate, frame_bytes, quantize, ycbcr
+from lungecuta.media import Project
+from lungecuta.parallel import in_order
+from lungecuta.render import render
+from lungecuta.schema.comp import Matte
 from lungecuta.tools import tool
+from lungecuta.verify import verify
 
 from clips import TITLE, comp_json, put_comp
 
@@ -404,6 +416,60 @@ def test_the_alpha_preset_is_transparent_where_nothing_covers(cut_project):
     checked = CliRunner().invoke(main, ["verify", json.loads(result.output)["file"], "--comp", "main",
                                         "--preset", "prores-4444-alpha", *args])
     assert checked.exit_code == 0, checked.output
+
+
+def test_fewer_frames_are_made_at_once_when_what_they_hold_would_fill_the_memory(cut_project, monkeypatch):
+    project = Project.load(cut_project)
+    resolved = resolve(project, load_comp(project, "main"))
+    canvas, (cut, *_) = 128 * 72, resolved.cuts
+    own = 20 * math.prod(cut.record.probe.video.size)
+    one = 14 * canvas + own
+    alone = replace(resolved, cuts=[cut], overlays=[])
+    assert [holding(project, alone)(index) for index in (cut.first, cut.end)] == [one, 0]
+    monkeypatch.setattr(composing, "FRAMES_BYTES", 5 * one)
+    shown = range(cut.first, cut.end)
+    assert at_once(project, alone, shown, 15) == 5 and at_once(project, alone, shown, 4) == 4
+    assert at_once(project, replace(alone, cuts=[cut] * 2), shown, 15) == 2
+    assert at_once(project, replace(alone, cuts=[cut] * 9), shown, 15) == 1  # one at least
+    assert at_once(project, alone, [cut.end], 15) == at_once(project, alone, [], 15) == 15  # nothing on screen
+    # a frame's layers are made one after another, so what finding a matte takes counts once
+    cutout = replace(cut, layer=cut.layer.model_copy(update={"masks": [Matte(shape="person")]}))
+    assert holding(project, replace(alone, cuts=[cutout]))(cut.first) == one + own
+    assert holding(project, replace(alone, cuts=[cutout, cut, cutout]))(cut.first) == 3 * one + own
+    # a page counts while it is on screen, and a precomp by its canvas and all that is in it
+    page = SimpleNamespace(first=cut.first, end=cut.first + 1)
+    paged = holding(project, replace(alone, overlays=[page]))
+    assert paged(cut.first) == one + 34 * canvas and paged(cut.first + 1) == one
+    nest = SimpleNamespace(first=0, end=3, layer=cut.layer, resolved=alone, frame=lambda index: cut.first + index)
+    assert holding(project, replace(alone, cuts=[], nests=[nest]))(2) == 34 * canvas + one
+
+
+def test_a_render_and_a_check_make_as_many_frames_at_once_as_fit_unless_told(cut_project, monkeypatch):
+    project = Project.load(cut_project)
+    resolved = resolve(project, load_comp(project, "main"))
+    heaviest = max(map(holding(project, resolved), range(resolved.end)))
+    monkeypatch.setattr(composing, "FRAMES_BYTES", 2 * heaviest)
+    seen = []
+
+    def counted(function, items, *, workers, ahead):
+        seen.append(workers)
+        return in_order(function, items, workers=workers, ahead=ahead)
+
+    for module in (rendering, composing, verifying):
+        monkeypatch.setattr(module, "in_order", counted)
+    result = render(project, "main", "web-h264")
+    told = render(project, "main", "web-h264", workers=3, again=True)
+    assert seen == [2, 3] and result["frames"] == told["frames"] == resolved.end
+    seen.clear()
+    verified = verify(project, "main", Path(result["file"]), "web-h264")
+    assert verified["ok"] and seen == [2]
+    seen.clear()
+    first = resolved.cuts[0].first
+    with overlay_pages(project, resolved, [first, first + 5]) as pages:
+        assert len(list(frames_at(project, resolved, [first, first + 5], pages))) == 2
+    assert seen == [2]
+    render(project, "main", "draft-h264")  # its frames are small
+    assert seen == [2, os.cpu_count()]
 
 
 def video_md5(file) -> str:
