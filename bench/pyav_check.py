@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["av==19.0.1", "numpy"]
+# dependencies = ["av==19.0.2", "numpy"]
 # ///
 """Does PyAV's bundled FFmpeg decode exactly what the ffmpeg CLI decodes, and what does a
 seek cost with a decoder that stays open?

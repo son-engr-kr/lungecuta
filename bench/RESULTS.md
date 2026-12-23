@@ -238,6 +238,10 @@ checked against the CLI's md5 for its index.
   per seek: the preview reads proxies through PyAV.
 - 23 fps sequential on the 4K original is PyAV's default, which decodes on one thread; the
   CLI's 210 fps uses frame threads. Not measured with PyAV's threading turned on.
+- 2026-12-22, PyAV 19.0.2 against the pinned ffmpeg 9.0.2: 705 of 705 frames of both files the same
+  again, and every seek on its frame (the machine was busy, so no speeds). lungecuta moved to it because
+  19.0.1 was withdrawn from PyPI: it frees memory twice when it decodes sound in some channel layouts.
+  lungecuta decodes only pictures through PyAV, but every install warned of it.
 
 ## Two ffmpeg builds: `uv run python bench/ffmpeg_builds.py DIR_A DIR_B FILE...`
 
