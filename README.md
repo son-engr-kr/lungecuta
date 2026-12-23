@@ -23,8 +23,9 @@ design are in [bench/RESULTS.md](bench/RESULTS.md).
 
 ## Getting started
 
-lungecuta runs on a Mac with Apple Silicon. You need Claude Code or Codex, and you do not
-need to program: open either one in any folder, paste this, and answer its questions.
+lungecuta runs on a Mac with Apple Silicon and macOS 14 or later; its smoothest slow motion
+needs macOS 15.4. You need Claude Code or Codex, and you do not need to program: open either
+one in any folder, paste this, and answer its questions.
 
 ```
 Install https://github.com/son-engr-kr/lungecuta so I can edit videos with it.
@@ -40,7 +41,9 @@ your browser.
 Run each step and check it before the next, and tell the person what each download is.
 
 1. `uname -sm` prints `Darwin arm64`. If not, stop: lungecuta runs only on macOS on
-   Apple Silicon.
+   Apple Silicon. `sw_vers -productVersion` prints 14.0 or later. If not, stop: PyTorch,
+   onnxruntime and PyAV have no build for an older macOS. Before 15.4 one thing is missing,
+   the frames `flow` makes for slow motion, and `blend` stands in for them.
 2. `git --version`. On a Mac without Apple's command line developer tools this opens
    their installer instead: ask the person to click Install, wait until it has finished,
    and run it again.
@@ -105,8 +108,10 @@ something to draw on ([docs/design/11-craft.md](docs/design/11-craft.md)):
   for what a viewer would stumble over, and beside a video you like with `--like`.
 
 You can add to all of it: a technique, a note or a page of yours in the project, or in your
-library for every project, stands in for lungecuta's of the same name. None of this tells
-whether a video moves anyone. That is still yours to say.
+library for every project, stands in for lungecuta's of the same name. A project's `taste.md`
+and `references/` are committed with it, so look at them before you publish one; what is kept
+for all your projects stays on your Mac. None of this tells whether a video moves anyone. That
+is still yours to say.
 
 ## Phase 0 tools
 

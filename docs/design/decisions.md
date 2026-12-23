@@ -432,8 +432,9 @@ by colour space names only.
 
 ## D18: macOS makes the frames between frames, and finds the people
 
-**Proposed**, 2026-12-22, with the work the user asked for that day: current techniques an
-agent can apply easily, and editing sense it can draw on. The user's to confirm.
+**Decided**, 2026-12-22, by the agent that built it: the user, asked to confirm it, left it to
+the agent to judge so that nothing goes wrong with it. It came with the work they had asked for
+that day: current techniques an agent can apply easily, and editing sense it can draw on.
 
 `retime: "flow"` is macOS's own frame-rate conversion (VideoToolbox's VTFrameRateConversion,
 macOS 15.4), not the RIFE network M6 planned; mattes of people and subjects, and what
@@ -450,6 +451,25 @@ before. Vision's mattes take 17 to 52 ms, come
 out the same twice, are clean on a plain figure and come and go in a dark or crowded picture
 (`bench/RESULTS.md`).
 
+**Looked at before deciding**, for what could go wrong with it:
+
+- *Which Macs.* The packages lungecuta pins install from macOS 14.0 on (PyTorch, onnxruntime and
+  PyAV have no build for an older one), and all it asks of Vision is there by then. Only `flow`
+  needs more, 15.4. An older macOS refuses it and names `blend`, the three techniques that use it
+  take `retime` as a parameter, and the README, `lungecuta doctor` and their cards say so.
+- *Which clips.* On a made picture it was nearer the real frame than a mix at all fifteen sizes
+  tried, 16x16 to 5312x2988, upright and odd ones among them (`bench/flow_shapes.py`).
+- *Memory.* As first written it was not safe: a render makes a frame on every core, and a ramp at
+  3840x2160 took 17 GB of a Mac's 24 and sent 10 to 13 to its swap. Flow now makes four frames at
+  once and opens no more sessions than fit in a quarter of the machine's memory: 12 GB, none of it
+  swapped, in half the time, and the same picture to the bit
+  ([06-editing.md](06-editing.md#frames-between-frames)). A long run leaves none behind
+  (`bench/flow_memory.py`).
+- *Errors.* A frame that failed on its way kept its place among the few, and after three a render
+  would have hung in place of giving its error. It gives the place back now.
+- *Going back.* A comp says `flow` and not what makes it, so RIFE, or what a later macOS brings,
+  can take its place with no project changed.
+
 **What it costs.** Both are Apple's and change with macOS: a comp rendered on another version
 may differ, so a render's manifest names the version when it used either, and another version
 renders again rather than keep the picture. lungecuta runs on macOS only as it is, so no other
@@ -460,7 +480,7 @@ comparison with Resolve's Optical Flow on the user's own ramps, judged by the us
 
 ## D19: techniques, craft and taste are files, and an edit is measured as a reference is
 
-**Proposed**, 2026-12-22, with D18. The user's to confirm.
+**Decided**, 2026-12-22, by the agent that built it, to whom the user left it as they left D18.
 
 - **A technique is data that runs operations** ([11-craft.md](11-craft.md#techniques)), not
   code in the engine: an agent or a person can read it, change it, copy it into a project or
@@ -478,3 +498,24 @@ comparison with Resolve's Optical Flow on the user's own ramps, judged by the us
   beside the counted ones. PySceneDetect's detectors (BSD) need no weights and were not compared
   with it here. OmniShotCut's licence is MIT with a clause that forbids use with Claude, so its
   code was not read and is not used.
+
+**Looked at before deciding**, for what could go wrong with it:
+
+- *A card from somebody else* does to a comp what an edit can and no more, and what it may name,
+  run and work out is bounded ([11-craft.md](11-craft.md#a-card-from-somebody-else)). A page it
+  brings is code, and runs in the page sandbox.
+- *What a published project gives away.* Its `taste.md` holds the person's own words and its
+  `references/` the names of videos they studied, and both are committed with it. That was not said
+  anywhere: the guide now has the agent show them to the person first, and `--everywhere` keeps
+  them out of the project.
+- *Other people's work.* The notes and the cards are in lungecuta's own words and cite what was
+  read. `src/lungecuta/shots.py` follows TransNet V2's network and now carries its licence, and
+  [08-deliver.md](08-deliver.md#licences) names it and PyObjC.
+- *Memory again.* Techniques stack layers, and every layer on screen is kept until the frame is
+  composited: at 3840x2160 an echo trail made on every core would have wanted more than a 24 GB Mac
+  has. A render now makes as many frames at once as fit in a quarter of the memory
+  ([08-deliver.md](08-deliver.md#parallel-rendering)).
+- *A format that changes.* Every file is read against its schema, and one that does not fit is
+  refused with the field that does not: a card written for another lungecuta fails and says why.
+- *Numbers nobody measured.* A technique has to start somewhere, and most starting values are by
+  eye. Each says so (`origin`), and stays *proposed* with the thresholds of `review`.

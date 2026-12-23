@@ -7,6 +7,7 @@
   "looks": "Time stretches; the movement stays smooth, without the stutter of repeated frames.",
   "use": "To let one gesture be seen: hair, water, a smile arriving. Over long notes and quiet passages.",
   "avoid": "To make a weak shot last longer, and below a quarter speed on footage shot at the comp's own rate.",
+  "needs": ["macOS 15.4 or later for flow; retime blend on an older one"],
   "words": ["slowmo", "optical flow", "smooth", "overcranked", "twixtor"],
   "params": {
     "speed": {

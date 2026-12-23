@@ -148,6 +148,12 @@ of it, so that an agent arriving in a project reads it first. The guide asks the
 keep what the person said and not what it concluded from one remark. Taste wins over the
 notes, and a later line over an earlier one (*proposed*).
 
+A project's `taste.md` and `references/` are committed with it, as the rest of it is, so an
+agent on another machine edits by them too. So a project put where others can read it takes the
+person's words and the names of the videos they studied along, and the guide has the agent show
+them both first. The library is in no repository: what should stay on the machine goes there
+(`--everywhere`).
+
 ## Seeing
 
 What is in a frame, by macOS's Vision framework (`src/lungecuta/seeing.py`): faces, people,

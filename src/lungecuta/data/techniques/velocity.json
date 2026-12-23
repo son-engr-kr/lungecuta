@@ -7,7 +7,11 @@
   "looks": "The shot breathes with the music: it leaps on every beat and floats between them, all in one take.",
   "use": "For dancing, sport, cars and fan edits on a track with a hard, even beat: one flowing shot in place of many cuts.",
   "avoid": "On speech, on shots without movement, and on music whose beat is soft.",
-  "needs": ["movement through the whole shot", "footage: `beats` beats at the mean of the two speeds"],
+  "needs": [
+    "movement through the whole shot",
+    "footage: `beats` beats at the mean of the two speeds",
+    "macOS 15.4 or later for flow; retime blend on an older one"
+  ],
   "words": ["velocity", "smooth", "beat sync", "fan edit", "amv", "flow"],
   "params": {
     "count": {

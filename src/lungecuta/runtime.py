@@ -56,6 +56,7 @@ def chromium_ready() -> bool:
 
 def checks() -> list[dict[str, Any]]:
     """Each requirement: whether it is met, what was found, and what to run if it is not."""
+    from .flow import MACOS
     from .music import CHECKPOINT, checkpoint_file
 
     out = []
@@ -73,7 +74,10 @@ def checks() -> list[dict[str, Any]]:
     lacking = apple.missing()
     out.append({"name": "macOS frameworks", "ok": not lacking,
                 "detail": "PyObjC for " + ", ".join(apple.FRAMEWORKS) + ", for flow, mattes and the commands that look at frames"
-                          + (f": {', '.join(lacking)} not installed" if lacking else ""),
+                          + (f": {', '.join(lacking)} not installed" if lacking else "")
+                          + (f"; retime flow needs macOS {'.'.join(map(str, MACOS))}, and this is "
+                             f"{'.'.join(map(str, apple.macos()))}: retime blend stands in for it"
+                             if supported and apple.macos() < MACOS else ""),
                 "fix": f"`{INSTALL}` in the lungecuta repository"})
     place = chromium_place()
     out.append({"name": "chromium", "ok": chromium_ready(),

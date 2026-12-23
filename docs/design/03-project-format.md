@@ -20,6 +20,13 @@ myedit.lungecuta/
   graphics/
     lower-third.js      code for a code-driven graphics layer
   luts/                 LUTs the project refers to, copied in by content hash
+  techniques/
+    my-move.json        an editing move of the project's own (see 11-craft.md)
+  craft/
+    pace.md             a note of the project's own, in place of lungecuta's or beside it
+  references/
+    liked.json          the numbers of a finished video that was studied, with its file's name
+  taste.md              what the person likes, in their words
   roots.local.json      where this machine keeps each media root; never committed
   cache/                proxies, rendered frames, analysis, the UI journal; never committed
   .gitignore            written by lungecuta init: cache/ and roots.local.json

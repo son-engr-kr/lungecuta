@@ -10,9 +10,10 @@ the Phase 0 media tests need samples of your own (see Conventions).
 
 ## Where things stand
 
-- Decisions D1 to D15 are made (D10, the licence: MIT and Pickapicka's rules for model
-  weights; D15, the rules written with M1 to M7's first parts, confirmed 2026-10-13); the
-  rules D12 and the open decisions below mark *proposed* await the user's confirmation.
+- Decisions D1 to D19 are made (D10, the licence: MIT and Pickapicka's rules for model
+  weights; D15, the rules written with M1 to M7's first parts, confirmed 2026-10-13; D18 and
+  D19, which the user left to the agent to judge, 2026-12-22); the rules D12 and the open
+  decisions below mark *proposed* await the user's confirmation.
 - **Phase 0's code is written (tasks 1 to 7)**: the package, `lungecuta init`, `lungecuta schema`, the
   tick unit and the time literals (`ticks.py`, `literals.py`); `lungecuta detect`, `lungecuta root`,
   `lungecuta relink` and `lungecuta import` with the decoder check, the proxy and its parity test (the
@@ -457,8 +458,6 @@ describes.
   point of the P3 D65 views. Under it the GPU views pass; under the first wording (1 code
   anywhere from the default) the GPU forward view fails on 6 of 4,146,689 points by up to
   2.19 codes, near black.
-- D18 and D19 as wholes: macOS's frame-rate conversion instead of RIFE and its Vision for
-  mattes; techniques, notes and taste as files (*proposed*, 2026-12-22).
 - Styles on a layer: any number acting together, positions and rotations added, scales and
   opacities multiplied, stops added, the widest acting shutter holding; `exposure` one value a
   frame after the grade; the `cut` anchor on the first frame at or after its time (*proposed*,

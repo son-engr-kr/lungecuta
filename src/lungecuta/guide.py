@@ -47,6 +47,10 @@ message says what is wrong; the traceback goes to stderr); `lungecuta COMMAND --
 - `comps/NAME.json`: a comp. Layers are listed bottom first; every time is a literal.
 - `media/KEY.json`: one record per imported file, written by `lungecuta import`; not edited by hand.
 - `styles/`, `grades/`, `graphics/`, `luts/`: what comps refer to by name.
+- `taste.md`, `references/`, `techniques/`, `craft/`: what the person likes in their words, the
+  numbers of videos they had studied, moves and notes of this project's own. They are committed
+  with the rest, so before a project goes where others can read it, show the person `taste.md`
+  and the names in `references/` and ask. `--everywhere` keeps a thing on this machine instead.
 - `cache/` and `roots.local.json`: rebuilt or machine-specific, never committed.
 
 ## Time literals

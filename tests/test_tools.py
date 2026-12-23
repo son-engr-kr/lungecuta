@@ -90,6 +90,19 @@ def test_doctor_names_the_frameworks_an_update_brought_and_did_not_install(monke
     assert not row["ok"] and row["detail"].endswith(": Vision not installed") and "uv tool install" in row["fix"]
 
 
+def test_doctor_says_that_an_older_macos_is_without_flow_and_is_well_otherwise(monkeypatch):
+    def frameworks():
+        printed = json.loads(CliRunner().invoke(main, ["doctor"], catch_exceptions=False).output)
+        (row,) = [check for check in printed["checks"] if check["name"] == "macOS frameworks"]
+        return row
+
+    monkeypatch.setattr("lungecuta.apple.macos", lambda: (15, 4))
+    assert frameworks()["ok"] and "retime" not in frameworks()["detail"]
+    monkeypatch.setattr("lungecuta.apple.macos", lambda: (14, 5))
+    assert frameworks()["ok"]
+    assert frameworks()["detail"].endswith("; retime flow needs macOS 15.4, and this is 14.5: retime blend stands in for it")
+
+
 def test_doctor_reports_each_requirement():
     result = CliRunner().invoke(main, ["doctor"], catch_exceptions=False)
     printed = json.loads(result.output)

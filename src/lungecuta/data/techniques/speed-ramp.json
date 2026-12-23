@@ -9,7 +9,8 @@
   "avoid": "As decoration on a shot in which nothing happens, and several times over: it is the move most often called tired when nothing earns it.",
   "needs": [
     "a clip shot at 50 frames a second or more for a slow part under half speed that has to look real (flow makes the frames otherwise)",
-    "footage on both sides of the peak; the shot plays from its source start, not remapped"
+    "footage on both sides of the peak; the shot plays from its source start, not remapped",
+    "macOS 15.4 or later for flow; retime blend on an older one"
   ],
   "words": ["slow motion", "time remap", "ramping", "velocity", "slowmo", "300"],
   "params": {
